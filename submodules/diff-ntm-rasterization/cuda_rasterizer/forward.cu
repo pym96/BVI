@@ -448,7 +448,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
      int* __restrict__ was_rendered)
  {
 
-	 printf("====== Running NTM Splatting renderCUDA! ======\n");
+	//  printf("====== Running NTM Splatting renderCUDA! ======\n");
 	 
 	 // Identify current tile and associated min/max pixel range.
 	 auto block = cg::this_thread_block();

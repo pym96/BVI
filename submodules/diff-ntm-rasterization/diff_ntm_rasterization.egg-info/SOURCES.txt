@@ -6,6 +6,7 @@ cuda_rasterizer/backward.cu
 cuda_rasterizer/forward.cu
 cuda_rasterizer/query_grid.cu
 cuda_rasterizer/rasterizer_impl.cu
+cuda_rasterizer/spherical_harmonics.cu
 cuda_rasterizer/utils.cu
 diff_ntm_rasterization/__init__.py
 diff_ntm_rasterization/query_field.py
