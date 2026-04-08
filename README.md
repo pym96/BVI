@@ -1,3 +1,10 @@
+# Ntm-Splatting
+
+If no micromamba
+```bash
+ "${SHELL}" <(curl -L micro.mamba.pm/install.sh)
+```
+
 ```bash
 git clone https://github.com/pym96/ntm_splatting.git --recursive
 cd ntm_splatting
