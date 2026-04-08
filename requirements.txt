@@ -1,0 +1,12 @@
+torch==2.7.1 
+torchvision==0.22.1
+lpips
+plyfile
+mediapy
+opencv-python
+matplotlib
+tqdm 
+trimesh
+mmengine
+mmcv
+timm

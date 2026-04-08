@@ -1,0 +1,47 @@
+# ==========================================
+# 1. Project-Specific Data & Outputs
+# ==========================================
+output/
+# Ignore large 3D point cloud and mesh data
+*.ply
+*.obj
+*.pcd
+# (Optional) If you want to keep a tiny toy dataset for CI testing, 
+# you can force-add it later using `git add -f input.ply`
+
+# ==========================================
+# 2. PyTorch Checkpoints & Generated Graphs
+# ==========================================
+*.pt
+*.pth
+*.ckpt
+# Ignore generated computational graphs (e.g., from torchviz/tensorboard)
+ntmesh_computational_graph.pdf
+ntmesh_computational_graph
+
+# ==========================================
+# 3. Python Cache & Environments
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+venv/
+env/
+.env
+
+# ==========================================
+# 4. C++/CUDA Build Artifacts (from compile.sh)
+# ==========================================
+build/
+*.o
+*.so
+*.a
+*.ninja
+
+# ==========================================
+# 5. OS & IDE Specific Files
+# ==========================================
+.DS_Store
+.vscode/
+.idea/
