@@ -1,5 +1,6 @@
 torch==2.7.1 
 torchvision==0.22.1
+setuptools
 lpips
 plyfile
 mediapy
@@ -8,5 +9,4 @@ matplotlib
 tqdm 
 trimesh
 mmengine
-mmcv
 timm
