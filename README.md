@@ -13,7 +13,7 @@ cd ntm_splatting
 ```bash
 micromamba create -n ntm_splatting python=3.11
 micromamba activate ntm_splatting
-micromamba install nvidia/label/cuda-12.6.0::cuda
+micromamba install -c nvidia cuda-toolkit=12.6.0
 
 pip install torch==2.7.1 torchvision==0.22.1
 pip install -r requirements.txt
