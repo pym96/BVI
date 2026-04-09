@@ -205,7 +205,7 @@ class OptimizationParams(ParamGroup):
 
 
         self.splitt_large_triangles = 100
-        self.start_upsampling = 24000
+        self.start_upsampling = 20000
         self.upscaling_factor = 2
 
         self.size_probs_zero = 7.5e-05
