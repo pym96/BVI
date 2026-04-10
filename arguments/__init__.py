@@ -136,7 +136,7 @@ class OptimizationParams(ParamGroup):
         # Densification settings
         self.densification_interval = 500
         self.densify_from_iter = 500
-        self.densify_until_iter = 100
+        self.densify_until_iter = 10000
 
         self.random_background = False
         self.max_points = 4000000
