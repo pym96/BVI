@@ -101,10 +101,16 @@ def compute_image_2d_pytorch_exact(vertices, projmatrix, W, H):
     return image_2D_pytorch
 
 
-def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, scaling_modifier = 1.0, override_color = None):
+def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, scaling_modifier = 1.0, override_color = None, render_flag = None):
     """
     Render the scene. 
     Background tensor (bg_color) must be on GPU!
+    
+    Args:
+        render_flag: RenderFlags value to control output composition.
+                     None defaults to RenderFlags.VisualizeBaseAndTexture.
+                     Use RenderFlags.VisualizeTextureOnly for texture-only ablation.
+                     Use RenderFlags.VisualizeBase for base-only ablation.
     """
     triangles_indices = pc.get_triangle_indices  # the idx of the 3 vertices of each triangl
     vertices = pc.get_vertices # contains all the vertices of the triangles
@@ -143,7 +149,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
         grid_threshold_factor = pipe.grid_threshold_factor,
         campos = viewpoint_camera.camera_center,
         prefiltered = False,
-        render_flag = RenderFlags.VisualizeBaseAndTexture,
+        render_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture,
         debug = pipe.debug        
     )
     
@@ -153,13 +159,19 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     
     sigma = pc.get_sigma
     
+    resolved_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture
+    show_base = (resolved_flag & RenderFlags.VisualizeBase) != 0
 
     # If precomputed colors are provided, use them. Otherwise, if it is desired to precompute colors
     # from SHs in Python, do it. If not, then SH -> RGB conversion will be done by rasterizer.
     shs = None
     colors_precomp = None
     if override_color is None:
-        if pipe.convert_SHs_python:
+        if not show_base:
+            # Texture-only: pass zero precomp colors, detached from SH compute graph
+            num_vertices = vertices.shape[0]
+            colors_precomp = torch.zeros((num_vertices, 3), device="cuda")
+        elif pipe.convert_SHs_python:
             shs_view = pc.get_features.transpose(1, 2).view(-1, 3, (pc.max_sh_degree+1)**2)
             dir_pp = (pc.get_xyz - viewpoint_camera.camera_center.repeat(pc.get_features.shape[0], 1))
             dir_pp_normalized = dir_pp/dir_pp.norm(dim=1, keepdim=True)

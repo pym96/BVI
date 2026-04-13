@@ -136,7 +136,7 @@ class OptimizationParams(ParamGroup):
         # Densification settings
         self.densification_interval = 500
         self.densify_from_iter = 500
-        self.densify_until_iter = 100
+        self.densify_until_iter = 10000
 
         self.random_background = False
         self.max_points = 4000000
@@ -205,7 +205,7 @@ class OptimizationParams(ParamGroup):
 
 
         self.splitt_large_triangles = 100
-        self.start_upsampling = 24000
+        self.start_upsampling = 20000
         self.upscaling_factor = 2
 
         self.size_probs_zero = 7.5e-05

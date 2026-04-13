@@ -63,7 +63,7 @@ def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParam
              render_set(dataset.model_path, "train", scene.loaded_iter, scene.getTrainCameras(), triangles, pipeline, background)
 
         if not skip_test:
-             render_set(dataset.model_path, "test", scene.loaded_iter, scene.getTestCameras(), triangles, pipeline, background)
+             render_set(dataset.model_path, "tess", scene.loaded_iter, scene.getTestCameras(), triangles, pipeline, background)
 
 if __name__ == "__main__":
     # Set up command line argument parser

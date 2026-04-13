@@ -299,6 +299,7 @@ class RenderFlags:
     VisualizeBase      = 1 << 1
     VisualizeTexture   = 1 << 2
     VisualizeBaseAndTexture = VisualizeGeometry | VisualizeBase | VisualizeTexture
+    VisualizeTextureOnly    = VisualizeGeometry | VisualizeTexture
 
 # NamedTuple: const / constexpr in C++. A safety guard for hyper parameter
 class NTMeshRasterizationSettings(NamedTuple):
@@ -366,8 +367,10 @@ class NTMeshRasterizer(nn.Module):
         texture_weights = texture_info[1]
         texture_depths = texture_info[2]
         
-        if raster_settings.texture_limit > 0:
-            # TODO: Change logic about neural texture
+        show_base    = (raster_settings.render_flag & RenderFlags.VisualizeBase) != 0
+        show_texture = (raster_settings.render_flag & RenderFlags.VisualizeTexture) != 0
+
+        if raster_settings.texture_limit > 0 and show_texture:
             out_texture = texture_mesh(
                             vertices,
                             triangles_indices,
@@ -386,8 +389,16 @@ class NTMeshRasterizer(nn.Module):
                           )
         else:
             out_texture = torch.zeros_like(out_color)
-         
-        out_colors = out_color + out_texture   
+
+        # Conditional output based on RenderFlags
+        if show_base and show_texture:
+            out_colors = out_color + out_texture
+        elif show_texture:
+            out_colors = out_texture
+        elif show_base:
+            out_colors = out_color
+        else:
+            out_colors = torch.zeros_like(out_color)
         extra_info = {
             "texture_ids": texture_ids,
             "texture_weights": texture_weights,

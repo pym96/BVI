@@ -73,6 +73,7 @@ def training(
         scene_name,
         use_sparse_adam,
         lpips_fn,
+        render_flag=None,
     ):
     
     first_iter = 0
@@ -88,7 +89,22 @@ def training(
     if checkpoint:
         (model_params, first_iter) = torch.load(checkpoint)
         triangles.restore(model_params, opt)
-        
+
+    # --- Mode-specific workflow: freeze irrelevant param groups ---
+    from diff_ntm_rasterization import RenderFlags
+    show_base    = render_flag is None or (render_flag & RenderFlags.VisualizeBase) != 0
+    show_texture = render_flag is None or (render_flag & RenderFlags.VisualizeTexture) != 0
+
+    if not show_base:
+        # Texture-only: freeze SH feature parameters
+        for g in triangles.optimizer.param_groups:
+            if g["name"] in ("f_dc", "f_rest"):
+                g["lr"] = 0.0
+    if not show_texture:
+        # Base-only: freeze hash grid and MLP parameters
+        for g in triangles.optimizer.param_groups:
+            if g["name"] in ("hash_grid", "mlp"):
+                g["lr"] = 0.0
 
     bg_color = [1, 1, 1] if dataset.white_background else [0, 0, 0]
     background = torch.tensor(bg_color, dtype=torch.float32, device="cuda")
@@ -166,7 +182,7 @@ def training(
             triangles.set_sigma(current_sigma)
             
             
-        if iteration % 1000 == 0:
+        if iteration % 1000 == 0 and show_base:
             triangles.oneupSHdegree()
 
         # Render
@@ -182,7 +198,8 @@ def training(
         viewpoint_cam = viewpoint_stack.pop(randint(0, len(viewpoint_stack)-1))
 
         triangles.optimizer.zero_grad(set_to_none=True)
-        render_pkg = render(viewpoint_cam, triangles, pipe, bg)
+        render_pkg = render(viewpoint_cam, triangles, pipe, bg, render_flag=render_flag)
+
         image = render_pkg["render"]
         
         # Loss
@@ -293,7 +310,7 @@ def training(
 
             
         Ltexture = 0.0
-        if opt.lambda_texture > 0:
+        if opt.lambda_texture > 0 and show_texture:
             out_texture = render_pkg["out_texture"]
             weights = render_pkg["texture_weights"] * (render_pkg["texture_ids"] != -1).float()
             weights = torch.sum(weights, dim=0, keepdim=True)
@@ -307,7 +324,7 @@ def training(
         iter_end.record()
         
         Lgrid = 0.0
-        if opt.lambda_grid > 0:
+        if opt.lambda_grid > 0 and show_texture:
             grid_scalings = triangles.hash_grid_settings.scale_min * torch.pow(triangles.hash_grid_settings.scale_factor, torch.arange(triangles.hash_grid_settings.num_levels, device="cuda").float())
             Lgrid = opt.lambda_grid * torch.sum(triangles.grid**2 / grid_scalings[:,None,None]**3)
             final_loss += Lgrid
@@ -537,6 +554,9 @@ if __name__ == "__main__":
     parser.add_argument('--scene_name', default="Garden", type=str)
     parser.add_argument("--use_sparse_adam", action="store_true", default=True)
     parser.add_argument("--indoor", action="store_true", default=False)
+    parser.add_argument("--render_mode", type=str, default="combined",
+                        choices=["combined", "texture_only", "base_only"],
+                        help="Ablation render mode: 'combined' (base+texture), 'texture_only', or 'base_only'")
 
     args = parser.parse_args(sys.argv[1:])
     args.save_iterations.append(args.iterations)
@@ -555,6 +575,16 @@ if __name__ == "__main__":
     if args.indoor:
         ops = update_indoor(ops)
 
+    # Map CLI render_mode to RenderFlags
+    from diff_ntm_rasterization import RenderFlags
+    RENDER_MODE_MAP = {
+        "combined":     RenderFlags.VisualizeBaseAndTexture,
+        "texture_only": RenderFlags.VisualizeTextureOnly,
+        "base_only":    RenderFlags.VisualizeBase,
+    }
+    render_flag = RENDER_MODE_MAP[args.render_mode]
+    print(f"Render mode: {args.render_mode} (flag={render_flag})")
+
     # Configure and run training
     torch.autograd.set_detect_anomaly(args.detect_anomaly)
     
@@ -570,6 +600,7 @@ if __name__ == "__main__":
              args.scene_name,
              args.use_sparse_adam,
              lpips_fn,
+             render_flag=render_flag,
              )
 
     print("\nTraining complete")
