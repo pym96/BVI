@@ -341,9 +341,9 @@ class NTMeshRasterizer(nn.Module):
             raise Exception('Please provide excatly one of either SHs or precomputed colors!')
         
         if shs is None:
-            shs = torch.Tensor([])
+            shs = torch.Tensor([]).cuda()
         if colors_precomp is None:
-            colors_precomp = torch.Tensor([])    
+            colors_precomp = torch.Tensor([]).cuda()    
             
         outputs =  rasterizeTriangles(
             vertices, triangles_indices, vertex_weights,sigma, shs, 
