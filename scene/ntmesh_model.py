@@ -303,7 +303,7 @@ class NTMeshModel:
     def training_setup(self, training_args):
         l = [
             {'params':[self._features_dc], 'lr': training_args.feature_lr, "name": "f_dc"},
-            {'params':[self._features_rest], 'lr': training_args.feature_lr, "name": "f_rest"},
+            {'params':[self._features_rest], 'lr': training_args.feature_lr / 20, "name": "f_rest"},
             {'params': [self.vertices], 'lr': training_args.lr_triangles_points_init, "name": "vertices"},
             {'params': [self.vertex_weight], 'lr': training_args.lr_weight, "name": "vertex_weight"},
             {'params': [self._opacity], 'lr': training_args.lr_opacity, "name": "opacity"},
