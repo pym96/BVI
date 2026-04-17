@@ -92,11 +92,14 @@ def compute_image_2d_pytorch_exact(vertices, projmatrix, W, H):
     ndc_x = p_clip_x * invw
     ndc_y = p_clip_y * invw
     
-    # Convert to pixel coordinates (same ndc2Pix as CUDA) - FIXED: return [x, y] not [y, x]
-    image_2D_pytorch = torch.stack([
-        ((ndc_x + 1.0) * W - 1.0) * 0.5,  # x coordinate (width)
-        ((ndc_y + 1.0) * H - 1.0) * 0.5   # y coordinate (height)
-    ], dim=1)
+    # Map from NDC [-1, 1] to image coordinates [0, W] and [0, H]
+    # Note: Using exact logic from mesh-splatting to prevent lambda_vertex explosions.
+    image_x = ((ndc_x + 1.0) * W - 1.0) * 0.5
+    image_y = ((ndc_y + 1.0) * H - 1.0) * 0.5
+    
+    # Stack to get (V, 2) output
+    image_2D_pytorch = torch.stack((image_x, image_y), dim=1)
+    
     
     return image_2D_pytorch
 
@@ -201,7 +204,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     scaling = scaling[:vertex_index]
     max_blending = max_blending[:vertex_index]
        
-    rendered_image = rendered_image.clamp(0, 1)
+    rendered_image = rendered_image
     img_hr = rendered_image.unsqueeze(0)  # -> [1, 3, H, W]
     img_ds_area = F.interpolate(img_hr, size=(H_init, W_init), mode="area")  # [1, 3, H0, W0]
     rendered_image_small = img_ds_area.squeeze(0)

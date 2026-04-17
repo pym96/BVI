@@ -149,7 +149,7 @@ class OptimizationParams(ParamGroup):
         self.percent_dense = 0.01
         
         # SH color and neural texture settings
-        self.feature_lr = 0.0025        
+        self.feature_lr = 0.0016        
         self.lr_grid_init = 0.001         
         self.lr_grid_final = 0.00001
         self.lr_grid_delay_mult = 1.0
