@@ -60,6 +60,14 @@ except:
     SPARSE_ADAM_AVAILABLE = False
 from utils.render_utils import generate_path, create_videos
 
+def enforce_render_mode_param_state(triangles, frozen_group_names):
+    for group in triangles.optimizer.param_groups:
+        is_frozen = group["name"] in frozen_group_names
+        if is_frozen:
+            group["lr"] = 0.0
+        for param in group["params"]:
+            param.requires_grad_(not is_frozen)
+
 def training(
         dataset, 
         opt, 
@@ -94,17 +102,15 @@ def training(
     from diff_ntm_rasterization import RenderFlags
     show_base    = render_flag is None or (render_flag & RenderFlags.VisualizeBase) != 0
     show_texture = render_flag is None or (render_flag & RenderFlags.VisualizeTexture) != 0
+    frozen_group_names = set()
 
     if not show_base:
         # Texture-only: freeze SH feature parameters
-        for g in triangles.optimizer.param_groups:
-            if g["name"] in ("f_dc", "f_rest"):
-                g["lr"] = 0.0
+        frozen_group_names.update(("f_dc", "f_rest"))
     if not show_texture:
         # Base-only: freeze hash grid and MLP parameters
-        for g in triangles.optimizer.param_groups:
-            if g["name"] in ("hash_grid", "mlp"):
-                g["lr"] = 0.0
+        frozen_group_names.update(("hash_grid", "mlp"))
+    enforce_render_mode_param_state(triangles, frozen_group_names)
 
     bg_color = [1, 1, 1] if dataset.white_background else [0, 0, 0]
     background = torch.tensor(bg_color, dtype=torch.float32, device="cuda")
@@ -160,6 +166,7 @@ def training(
 
         iter_start.record()
         triangles.update_learning_rate(iteration)
+        enforce_render_mode_param_state(triangles, frozen_group_names)
         
         triangle_vertex_weights_debug = triangles.opacity_activation(
                 triangles.vertex_weight[triangles._triangle_indices]
@@ -184,6 +191,8 @@ def training(
             
         if iteration % 1000 == 0 and show_base:
             triangles.oneupSHdegree()
+        if show_texture and opt.texture_sh_unlock_steps > 0 and iteration % opt.texture_sh_unlock_steps == 0:
+            triangles.oneupTextureSHdegree()
 
         # Render
         if (iteration - 1) == debug_from:
@@ -222,13 +231,6 @@ def training(
             
         image_size = render_pkg["scaling"].detach()
         mask = image_size > triangles.image_size
-        
-        # if iteration % 50 == 0:
-        #     print(f"Current vertices number are : {current_vertices_num} vertices. Average Min Weight: {avg_min_weight:.6f}.")
-
-        #     true_indices = torch.nonzero(mask, as_tuple=True)[0]
-        #     print(f"总共有 {true_indices.numel()} 个三角形的 image_size 被更新了。")
-        #     print(f"这些三角形的 Index 是: {true_indices}")
             
         triangles.image_size[mask] = image_size[mask]
     
@@ -360,7 +362,8 @@ def training(
             training_report(
                     tb_writer, scene_name, iteration, loss_dict,
                     l1_loss, iter_start.elapsed_time(iter_end),
-                    testing_iterations, scene, render, (pipe, background), lpips_fn)
+                    testing_iterations, scene, render, (pipe, background), lpips_fn,
+                    render_flag=render_flag)
 
             # Handle pruning operations
             if iteration % 500 == 0 and iteration < run_restricted_delaunay:
@@ -411,6 +414,7 @@ def training(
                 
                 if needs_densification:
                     triangles.add_new_gs(iteration, cap_max=opt.max_points, splitt_large_triangles=splitt_large_triangles)
+                    enforce_render_mode_param_state(triangles, frozen_group_names)
    
 
                 if iteration > opt.start_opacity_floor:
@@ -449,11 +453,12 @@ def training(
                            os.path.join(scene.model_path, f"chkpnt{iteration}.pth"))
 
             if iteration < opt.iterations:
+                enforce_render_mode_param_state(triangles, frozen_group_names)
                 triangles.optimizer.step()
                 triangles.optimizer.zero_grad(set_to_none = True)
 
 
-def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapsed, testing_iterations, scene, renderFunc, renderArgs, lpips_fn):
+def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapsed, testing_iterations, scene, renderFunc, renderArgs, lpips_fn, render_flag=None):
     if tb_writer:
         # Dynamically log all losses passed in the dictionary
         for loss_name, loss_val in loss_dict.items():
@@ -480,7 +485,7 @@ def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapse
                     start_event = torch.cuda.Event(enable_timing=True)
                     end_event = torch.cuda.Event(enable_timing=True)
                     start_event.record()
-                    image = torch.clamp(renderFunc(viewpoint, scene.triangles, *renderArgs)["render"], 0.0, 1.0)
+                    image = torch.clamp(renderFunc(viewpoint, scene.triangles, *renderArgs, render_flag=render_flag)["render"], 0.0, 1.0)
                     end_event.record()
                     torch.cuda.synchronize()
                     runtime = start_event.elapsed_time(end_event)
@@ -544,7 +549,7 @@ if __name__ == "__main__":
     ntp = NeTxParams(parser)
     parser.add_argument('--debug_from', type=int, default=-1)
     parser.add_argument('--detect_anomaly', action='store_true', default=False)
-    parser.add_argument("--test_iterations", nargs="+", type=int, default=[7_000, 30_000])
+    parser.add_argument("--test_iterations", nargs="+", type=int, default=[7_000, 10_000, 15_000, 20_000, 25_000, 30_000])
     parser.add_argument("--save_iterations", nargs="+", type=int, default=[7_000, 30_000])
     parser.add_argument("--quiet", action="store_true")
     parser.add_argument("--checkpoint_iterations", nargs="+", type=int, default=[])
@@ -569,6 +574,7 @@ if __name__ == "__main__":
     safe_state(args.quiet)
 
     lps = lp.extract(args)
+    lps.render_mode = args.render_mode
     ops = op.extract(args)
     pps = pp.extract(args)
 

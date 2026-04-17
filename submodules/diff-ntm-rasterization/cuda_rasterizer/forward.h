@@ -37,7 +37,8 @@
 			VisualizeGeometry = 1 << 0,  // Only mesh geometry, no color
 			VisualizeBase = 1 << 1, // Only base map
 			VisualizeTexture  = 1 << 2,  // Only neural texture
-			VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture
+			VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture,
+			VisualizeTextureOnly = VisualizeTexture
 		};
 
 	 // Perform initial steps for each Triangle prior to rasterization.

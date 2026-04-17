@@ -285,6 +285,10 @@ class NTMeshModel:
     def oneupSHdegree(self):
             if self.active_sh_degree < self.max_sh_degree:
                 self.active_sh_degree += 1
+
+    def oneupTextureSHdegree(self):
+            if self.active_texture_sh_degree < self.max_texture_sh_degree:
+                self.active_texture_sh_degree += 1
           
     def update_learning_rate(self, iteration):
         ''' Learning rate scheduling per step '''

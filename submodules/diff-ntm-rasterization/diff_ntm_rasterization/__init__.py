@@ -298,8 +298,8 @@ class RenderFlags:
     VisualizeGeometry  = 1 << 0
     VisualizeBase      = 1 << 1
     VisualizeTexture   = 1 << 2
-    VisualizeBaseAndTexture = VisualizeGeometry | VisualizeBase | VisualizeTexture
-    VisualizeTextureOnly    = VisualizeGeometry | VisualizeTexture
+    VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture
+    VisualizeTextureOnly    = VisualizeTexture
 
 # NamedTuple: const / constexpr in C++. A safety guard for hyper parameter
 class NTMeshRasterizationSettings(NamedTuple):
