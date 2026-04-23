@@ -106,6 +106,7 @@ class PipelineParams(ParamGroup):
         self.grid_threshold_factor = 1.0
         self.no_texture_clamp = False
         self.no_texture_antialiasing = False
+        self.texture_upsample_cap = 0
         self.bool_settings = 0
         self.override_settings = -1        
         

@@ -129,16 +129,20 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     H_init = int(viewpoint_camera.image_height)
     W_init = int(viewpoint_camera.image_width)
     
+    resolved_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture
+    show_base = (resolved_flag & RenderFlags.VisualizeBase) != 0
+    show_texture = (resolved_flag & RenderFlags.VisualizeTexture) != 0
+    effective_texture_limit = pc.texture_limit if show_texture else 0
+
     upsample = pc.scaling
+    texture_upsample_cap = getattr(pipe, "texture_upsample_cap", 0)
+    if show_texture and texture_upsample_cap > 0:
+        upsample = min(upsample, texture_upsample_cap)
 
     H = upsample * H_init
     W = upsample * W_init
     
     texture_max_coeff = (pc.max_texture_app_degree + 1)**2
-    resolved_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture
-    show_base = (resolved_flag & RenderFlags.VisualizeBase) != 0
-    show_texture = (resolved_flag & RenderFlags.VisualizeTexture) != 0
-    effective_texture_limit = pc.texture_limit if show_texture else 0
     
     raster_settings = NTMeshRasterizationSettings(
         image_height = H,
