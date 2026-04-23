@@ -68,6 +68,16 @@ def enforce_render_mode_param_state(triangles, frozen_group_names):
         for param in group["params"]:
             param.requires_grad_(not is_frozen)
 
+def resize_like(image, target):
+    if image.shape[-2:] == target.shape[-2:]:
+        return image
+    return F.interpolate(
+        image.unsqueeze(0),
+        size=target.shape[-2:],
+        mode="bilinear",
+        align_corners=False,
+    ).squeeze(0)
+
 def training(
         dataset, 
         opt, 
@@ -102,6 +112,10 @@ def training(
     from diff_ntm_rasterization import RenderFlags
     show_base    = render_flag is None or (render_flag & RenderFlags.VisualizeBase) != 0
     show_texture = render_flag is None or (render_flag & RenderFlags.VisualizeTexture) != 0
+    texture_loss_target = getattr(opt, "texture_loss_target", "auto")
+    if texture_loss_target not in ("auto", "gt", "residual"):
+        raise ValueError("--texture_loss_target must be one of: auto, gt, residual")
+    print(f"Texture loss target: {texture_loss_target}")
     frozen_group_names = set()
 
     if not show_base:
@@ -314,12 +328,21 @@ def training(
         Ltexture = 0.0
         if opt.lambda_texture > 0 and show_texture:
             out_texture = render_pkg["out_texture"]
-            weights = render_pkg["texture_weights"] * (render_pkg["texture_ids"] != -1).float()
-            weights = torch.sum(weights, dim=0, keepdim=True)
-            out_texture = out_texture / (weights + 1e-6)
-            if out_texture.shape[-1] != gt_image.shape[-1] or out_texture.shape[-2] != gt_image.shape[-2]:
-                out_texture = F.interpolate(out_texture.unsqueeze(0), size=(gt_image.shape[-2], gt_image.shape[-1]), mode="bilinear", align_corners=False).squeeze(0)
-            Ltexture = opt.lambda_texture * l1_loss(out_texture, gt_image)
+            resolved_texture_target = texture_loss_target
+            if resolved_texture_target == "auto":
+                resolved_texture_target = "residual" if show_base else "gt"
+
+            if resolved_texture_target == "residual" and show_base:
+                base_image = resize_like(render_pkg["out_no_texture"].detach(), gt_image)
+                out_texture = resize_like(out_texture, gt_image)
+                texture_target = gt_image - base_image
+            else:
+                weights = render_pkg["texture_weights"] * (render_pkg["texture_ids"] != -1).float()
+                weights = torch.sum(weights, dim=0, keepdim=True)
+                out_texture = resize_like(out_texture / (weights + 1e-6), gt_image)
+                texture_target = gt_image
+
+            Ltexture = opt.lambda_texture * l1_loss(out_texture, texture_target)
             final_loss += Ltexture
             Ltexture = Ltexture.item()
 
@@ -456,6 +479,41 @@ def training(
                 enforce_render_mode_param_state(triangles, frozen_group_names)
                 triangles.optimizer.step()
                 triangles.optimizer.zero_grad(set_to_none = True)
+
+    # Match mesh-splatting final cleanup before saving the final model.
+    with torch.no_grad():
+        viewpoint_stack = scene.getTrainCameras().copy()
+        triangles.importance_score = torch.zeros(
+            (triangles._triangle_indices.shape[0]),
+            dtype=torch.float,
+            device="cuda",
+        )
+        while viewpoint_stack:
+            viewpoint_cam = viewpoint_stack.pop(0)
+            render_pkg = render(viewpoint_cam, triangles, pipe, background, render_flag=render_flag)
+
+            importance_score = render_pkg["max_blending"].detach()
+            mask = importance_score > triangles.importance_score
+            triangles.importance_score[mask] = importance_score[mask]
+
+        mask_importance = (triangles.importance_score <= 0.5).squeeze()
+        triangles.prune_triangles(~mask_importance)
+
+        device = triangles.vertices.device
+        used_vertex_mask = torch.zeros(
+            triangles.vertices.shape[0],
+            dtype=torch.bool,
+            device=device,
+        )
+        if triangles._triangle_indices.numel() > 0:
+            flat_indices = triangles._triangle_indices.flatten()
+            used_vertex_mask[flat_indices] = True
+
+        triangles._prune_vertices(used_vertex_mask)
+        enforce_render_mode_param_state(triangles, frozen_group_names)
+        scene.save(opt.iterations)
+
+    print("Training is done")
 
 
 def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapsed, testing_iterations, scene, renderFunc, renderArgs, lpips_fn, render_flag=None):

@@ -160,8 +160,9 @@ class OptimizationParams(ParamGroup):
         self.lr_mlp_delay_mult = 1.0
         self.lr_mlp_max_steps = 30_000
         
-        self.lambda_texture = 0.5         
-        self.texture_sh_unlock_steps = 1000 
+        self.lambda_texture = 0.5
+        self.texture_loss_target = "auto"
+        self.texture_sh_unlock_steps = 1000
         
         # Learnable window function settings
         self.use_learnable_sigma = False
