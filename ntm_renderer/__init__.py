@@ -135,6 +135,10 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     W = upsample * W_init
     
     texture_max_coeff = (pc.max_texture_app_degree + 1)**2
+    resolved_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture
+    show_base = (resolved_flag & RenderFlags.VisualizeBase) != 0
+    show_texture = (resolved_flag & RenderFlags.VisualizeTexture) != 0
+    effective_texture_limit = pc.texture_limit if show_texture else 0
     
     raster_settings = NTMeshRasterizationSettings(
         image_height = H,
@@ -148,11 +152,11 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
         sh_degree = pc.active_sh_degree,
         texture_sh_degree = pc.active_texture_sh_degree,
         texture_max_coeff = texture_max_coeff,
-        texture_limit = pc.texture_limit,
+        texture_limit = effective_texture_limit,
         grid_threshold_factor = pipe.grid_threshold_factor,
         campos = viewpoint_camera.camera_center,
         prefiltered = False,
-        render_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture,
+        render_flag = resolved_flag,
         debug = pipe.debug        
     )
     
@@ -162,9 +166,6 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     
     sigma = pc.get_sigma
     
-    resolved_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture
-    show_base = (resolved_flag & RenderFlags.VisualizeBase) != 0
-
     # If precomputed colors are provided, use them. Otherwise, if it is desired to precompute colors
     # from SHs in Python, do it. If not, then SH -> RGB conversion will be done by rasterizer.
     shs = None
