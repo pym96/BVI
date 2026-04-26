@@ -135,6 +135,9 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     effective_texture_limit = pc.texture_limit if show_texture else 0
 
     upsample = pc.scaling
+    render_upsample_cap = getattr(pipe, "render_upsample_cap", 0)
+    if render_upsample_cap > 0:
+        upsample = min(upsample, render_upsample_cap)
     texture_upsample_cap = getattr(pipe, "texture_upsample_cap", 0)
     if show_texture and texture_upsample_cap > 0:
         upsample = min(upsample, texture_upsample_cap)

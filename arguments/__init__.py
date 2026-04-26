@@ -103,6 +103,7 @@ class PipelineParams(ParamGroup):
         self.compute_cov3D_python = False
         self.depth_ratio = 1.0
         self.debug = False
+        self.render_upsample_cap = 0
         self.grid_threshold_factor = 1.0
         self.no_texture_clamp = False
         self.no_texture_antialiasing = False
