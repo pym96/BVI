@@ -227,7 +227,23 @@ class OptimizationParams(ParamGroup):
         super().__init__(parser, "Optimization Parameters")
 
 def update_indoor(params):
-    pass
+    params.add_percentage = 1.27
+    params.densify_from_iter = 1000
+    params.densify_until_iter = 10000
+    params.feature_lr = 0.004
+    params.size_probs_zero = 0.0
+    params.splitt_large_triangles = 500
+    params.start_pruning = 3000
+    params.lr_weight = 0.05
+    params.lambda_weight = 0.0
+    params.lambda_normals = 0.00001
+    params.lambda_normals_super = 0.01
+    params.prune_size = 1300
+    params.lambda_vertex = 0.00025
+    params.depth_lambda_init = 0.0
+    params.depth_lambda_final = 0.0
+    params.iteration_mesh = 12000
+    return params
 
 def get_combined_args(parser : ArgumentParser):
     cmdlne_string = sys.argv[1:]
