@@ -1,6 +1,6 @@
 torch==2.7.1 
 torchvision==0.22.1
-setuptools
+setuptools==80.10.2
 lpips
 plyfile
 mediapy
