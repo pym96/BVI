@@ -92,19 +92,28 @@ def compute_image_2d_pytorch_exact(vertices, projmatrix, W, H):
     ndc_x = p_clip_x * invw
     ndc_y = p_clip_y * invw
     
-    # Convert to pixel coordinates (same ndc2Pix as CUDA) - FIXED: return [x, y] not [y, x]
-    image_2D_pytorch = torch.stack([
-        ((ndc_x + 1.0) * W - 1.0) * 0.5,  # x coordinate (width)
-        ((ndc_y + 1.0) * H - 1.0) * 0.5   # y coordinate (height)
-    ], dim=1)
+    # Map from NDC [-1, 1] to image coordinates [0, W] and [0, H]
+    # Note: Using exact logic from mesh-splatting to prevent lambda_vertex explosions.
+    image_x = ((ndc_x + 1.0) * W - 1.0) * 0.5
+    image_y = ((ndc_y + 1.0) * H - 1.0) * 0.5
+    
+    # Stack to get (V, 2) output
+    image_2D_pytorch = torch.stack((image_x, image_y), dim=1)
+    
     
     return image_2D_pytorch
 
 
-def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, scaling_modifier = 1.0, override_color = None):
+def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, scaling_modifier = 1.0, override_color = None, render_flag = None):
     """
     Render the scene. 
     Background tensor (bg_color) must be on GPU!
+    
+    Args:
+        render_flag: RenderFlags value to control output composition.
+                     None defaults to RenderFlags.VisualizeBaseAndTexture.
+                     Use RenderFlags.VisualizeTextureOnly for texture-only ablation.
+                     Use RenderFlags.VisualizeBase for base-only ablation.
     """
     triangles_indices = pc.get_triangle_indices  # the idx of the 3 vertices of each triangl
     vertices = pc.get_vertices # contains all the vertices of the triangles
@@ -120,7 +129,15 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     H_init = int(viewpoint_camera.image_height)
     W_init = int(viewpoint_camera.image_width)
     
+    resolved_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture
+    show_base = (resolved_flag & RenderFlags.VisualizeBase) != 0
+    show_texture = (resolved_flag & RenderFlags.VisualizeTexture) != 0
+    effective_texture_limit = pc.texture_limit if show_texture else 0
+
     upsample = pc.scaling
+    texture_upsample_cap = getattr(pipe, "texture_upsample_cap", 0)
+    if show_texture and texture_upsample_cap > 0:
+        upsample = min(upsample, texture_upsample_cap)
 
     H = upsample * H_init
     W = upsample * W_init
@@ -139,11 +156,11 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
         sh_degree = pc.active_sh_degree,
         texture_sh_degree = pc.active_texture_sh_degree,
         texture_max_coeff = texture_max_coeff,
-        texture_limit = pc.texture_limit,
+        texture_limit = effective_texture_limit,
         grid_threshold_factor = pipe.grid_threshold_factor,
         campos = viewpoint_camera.camera_center,
         prefiltered = False,
-        render_flag = RenderFlags.VisualizeBaseAndTexture,
+        render_flag = resolved_flag,
         debug = pipe.debug        
     )
     
@@ -153,13 +170,16 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     
     sigma = pc.get_sigma
     
-
     # If precomputed colors are provided, use them. Otherwise, if it is desired to precompute colors
     # from SHs in Python, do it. If not, then SH -> RGB conversion will be done by rasterizer.
     shs = None
     colors_precomp = None
     if override_color is None:
-        if pipe.convert_SHs_python:
+        if not show_base:
+            # Texture-only: pass zero precomp colors, detached from SH compute graph
+            num_vertices = vertices.shape[0]
+            colors_precomp = torch.zeros((num_vertices, 3), device="cuda")
+        elif pipe.convert_SHs_python:
             shs_view = pc.get_features.transpose(1, 2).view(-1, 3, (pc.max_sh_degree+1)**2)
             dir_pp = (pc.get_xyz - viewpoint_camera.camera_center.repeat(pc.get_features.shape[0], 1))
             dir_pp_normalized = dir_pp/dir_pp.norm(dim=1, keepdim=True)
@@ -189,7 +209,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     scaling = scaling[:vertex_index]
     max_blending = max_blending[:vertex_index]
        
-    rendered_image = rendered_image.clamp(0, 1)
+    rendered_image = rendered_image
     img_hr = rendered_image.unsqueeze(0)  # -> [1, 3, H, W]
     img_ds_area = F.interpolate(img_hr, size=(H_init, W_init), mode="area")  # [1, 3, H0, W0]
     rendered_image_small = img_ds_area.squeeze(0)

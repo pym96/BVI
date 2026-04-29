@@ -17,6 +17,7 @@ micromamba install -c nvidia cuda-toolkit=12.6.0
 
 pip install torch==2.7.1 torchvision==0.22.1
 pip install -r requirements.txt
+pip install --no-build-isolation git+https://github.com/NVlabs/tiny-cuda-nn/#subdirectory=bindings/torch
 '2.7.1+cu126'
 ```
 

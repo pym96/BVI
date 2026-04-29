@@ -60,6 +60,24 @@ except:
     SPARSE_ADAM_AVAILABLE = False
 from utils.render_utils import generate_path, create_videos
 
+def enforce_render_mode_param_state(triangles, frozen_group_names):
+    for group in triangles.optimizer.param_groups:
+        is_frozen = group["name"] in frozen_group_names
+        if is_frozen:
+            group["lr"] = 0.0
+        for param in group["params"]:
+            param.requires_grad_(not is_frozen)
+
+def resize_like(image, target):
+    if image.shape[-2:] == target.shape[-2:]:
+        return image
+    return F.interpolate(
+        image.unsqueeze(0),
+        size=target.shape[-2:],
+        mode="bilinear",
+        align_corners=False,
+    ).squeeze(0)
+
 def training(
         dataset, 
         opt, 
@@ -73,6 +91,7 @@ def training(
         scene_name,
         use_sparse_adam,
         lpips_fn,
+        render_flag=None,
     ):
     
     first_iter = 0
@@ -88,7 +107,24 @@ def training(
     if checkpoint:
         (model_params, first_iter) = torch.load(checkpoint)
         triangles.restore(model_params, opt)
-        
+
+    # --- Mode-specific workflow: freeze irrelevant param groups ---
+    from diff_ntm_rasterization import RenderFlags
+    show_base    = render_flag is None or (render_flag & RenderFlags.VisualizeBase) != 0
+    show_texture = render_flag is None or (render_flag & RenderFlags.VisualizeTexture) != 0
+    texture_loss_target = getattr(opt, "texture_loss_target", "auto")
+    if texture_loss_target not in ("auto", "gt", "residual"):
+        raise ValueError("--texture_loss_target must be one of: auto, gt, residual")
+    print(f"Texture loss target: {texture_loss_target}")
+    frozen_group_names = set()
+
+    if not show_base:
+        # Texture-only: freeze SH feature parameters
+        frozen_group_names.update(("f_dc", "f_rest"))
+    if not show_texture:
+        # Base-only: freeze hash grid and MLP parameters
+        frozen_group_names.update(("hash_grid", "mlp"))
+    enforce_render_mode_param_state(triangles, frozen_group_names)
 
     bg_color = [1, 1, 1] if dataset.white_background else [0, 0, 0]
     background = torch.tensor(bg_color, dtype=torch.float32, device="cuda")
@@ -144,6 +180,7 @@ def training(
 
         iter_start.record()
         triangles.update_learning_rate(iteration)
+        enforce_render_mode_param_state(triangles, frozen_group_names)
         
         triangle_vertex_weights_debug = triangles.opacity_activation(
                 triangles.vertex_weight[triangles._triangle_indices]
@@ -166,8 +203,10 @@ def training(
             triangles.set_sigma(current_sigma)
             
             
-        if iteration % 1000 == 0:
+        if iteration % 1000 == 0 and show_base:
             triangles.oneupSHdegree()
+        if show_texture and opt.texture_sh_unlock_steps > 0 and iteration % opt.texture_sh_unlock_steps == 0:
+            triangles.oneupTextureSHdegree()
 
         # Render
         if (iteration - 1) == debug_from:
@@ -182,7 +221,8 @@ def training(
         viewpoint_cam = viewpoint_stack.pop(randint(0, len(viewpoint_stack)-1))
 
         triangles.optimizer.zero_grad(set_to_none=True)
-        render_pkg = render(viewpoint_cam, triangles, pipe, bg)
+        render_pkg = render(viewpoint_cam, triangles, pipe, bg, render_flag=render_flag)
+
         image = render_pkg["render"]
         
         # Loss
@@ -205,13 +245,6 @@ def training(
             
         image_size = render_pkg["scaling"].detach()
         mask = image_size > triangles.image_size
-        
-        # if iteration % 50 == 0:
-        #     print(f"Current vertices number are : {current_vertices_num} vertices. Average Min Weight: {avg_min_weight:.6f}.")
-
-        #     true_indices = torch.nonzero(mask, as_tuple=True)[0]
-        #     print(f"总共有 {true_indices.numel()} 个三角形的 image_size 被更新了。")
-        #     print(f"这些三角形的 Index 是: {true_indices}")
             
         triangles.image_size[mask] = image_size[mask]
     
@@ -293,21 +326,30 @@ def training(
 
             
         Ltexture = 0.0
-        if opt.lambda_texture > 0:
+        if opt.lambda_texture > 0 and show_texture:
             out_texture = render_pkg["out_texture"]
-            weights = render_pkg["texture_weights"] * (render_pkg["texture_ids"] != -1).float()
-            weights = torch.sum(weights, dim=0, keepdim=True)
-            out_texture = out_texture / (weights + 1e-6)
-            if out_texture.shape[-1] != gt_image.shape[-1] or out_texture.shape[-2] != gt_image.shape[-2]:
-                out_texture = F.interpolate(out_texture.unsqueeze(0), size=(gt_image.shape[-2], gt_image.shape[-1]), mode="bilinear", align_corners=False).squeeze(0)
-            Ltexture = opt.lambda_texture * l1_loss(out_texture, gt_image)
+            resolved_texture_target = texture_loss_target
+            if resolved_texture_target == "auto":
+                resolved_texture_target = "residual" if show_base else "gt"
+
+            if resolved_texture_target == "residual" and show_base:
+                base_image = resize_like(render_pkg["out_no_texture"].detach(), gt_image)
+                out_texture = resize_like(out_texture, gt_image)
+                texture_target = gt_image - base_image
+            else:
+                weights = render_pkg["texture_weights"] * (render_pkg["texture_ids"] != -1).float()
+                weights = torch.sum(weights, dim=0, keepdim=True)
+                out_texture = resize_like(out_texture / (weights + 1e-6), gt_image)
+                texture_target = gt_image
+
+            Ltexture = opt.lambda_texture * l1_loss(out_texture, texture_target)
             final_loss += Ltexture
             Ltexture = Ltexture.item()
 
         iter_end.record()
         
         Lgrid = 0.0
-        if opt.lambda_grid > 0:
+        if opt.lambda_grid > 0 and show_texture:
             grid_scalings = triangles.hash_grid_settings.scale_min * torch.pow(triangles.hash_grid_settings.scale_factor, torch.arange(triangles.hash_grid_settings.num_levels, device="cuda").float())
             Lgrid = opt.lambda_grid * torch.sum(triangles.grid**2 / grid_scalings[:,None,None]**3)
             final_loss += Lgrid
@@ -343,7 +385,8 @@ def training(
             training_report(
                     tb_writer, scene_name, iteration, loss_dict,
                     l1_loss, iter_start.elapsed_time(iter_end),
-                    testing_iterations, scene, render, (pipe, background), lpips_fn)
+                    testing_iterations, scene, render, (pipe, background), lpips_fn,
+                    render_flag=render_flag)
 
             # Handle pruning operations
             if iteration % 500 == 0 and iteration < run_restricted_delaunay:
@@ -394,6 +437,7 @@ def training(
                 
                 if needs_densification:
                     triangles.add_new_gs(iteration, cap_max=opt.max_points, splitt_large_triangles=splitt_large_triangles)
+                    enforce_render_mode_param_state(triangles, frozen_group_names)
    
 
                 if iteration > opt.start_opacity_floor:
@@ -432,11 +476,47 @@ def training(
                            os.path.join(scene.model_path, f"chkpnt{iteration}.pth"))
 
             if iteration < opt.iterations:
+                enforce_render_mode_param_state(triangles, frozen_group_names)
                 triangles.optimizer.step()
                 triangles.optimizer.zero_grad(set_to_none = True)
 
+    # Match mesh-splatting final cleanup before saving the final model.
+    with torch.no_grad():
+        viewpoint_stack = scene.getTrainCameras().copy()
+        triangles.importance_score = torch.zeros(
+            (triangles._triangle_indices.shape[0]),
+            dtype=torch.float,
+            device="cuda",
+        )
+        while viewpoint_stack:
+            viewpoint_cam = viewpoint_stack.pop(0)
+            render_pkg = render(viewpoint_cam, triangles, pipe, background, render_flag=render_flag)
 
-def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapsed, testing_iterations, scene, renderFunc, renderArgs, lpips_fn):
+            importance_score = render_pkg["max_blending"].detach()
+            mask = importance_score > triangles.importance_score
+            triangles.importance_score[mask] = importance_score[mask]
+
+        mask_importance = (triangles.importance_score <= 0.5).squeeze()
+        triangles.prune_triangles(~mask_importance)
+
+        device = triangles.vertices.device
+        used_vertex_mask = torch.zeros(
+            triangles.vertices.shape[0],
+            dtype=torch.bool,
+            device=device,
+        )
+        if triangles._triangle_indices.numel() > 0:
+            flat_indices = triangles._triangle_indices.flatten()
+            used_vertex_mask[flat_indices] = True
+
+        triangles._prune_vertices(used_vertex_mask)
+        enforce_render_mode_param_state(triangles, frozen_group_names)
+        scene.save(opt.iterations)
+
+    print("Training is done")
+
+
+def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapsed, testing_iterations, scene, renderFunc, renderArgs, lpips_fn, render_flag=None):
     if tb_writer:
         # Dynamically log all losses passed in the dictionary
         for loss_name, loss_val in loss_dict.items():
@@ -463,7 +543,7 @@ def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapse
                     start_event = torch.cuda.Event(enable_timing=True)
                     end_event = torch.cuda.Event(enable_timing=True)
                     start_event.record()
-                    image = torch.clamp(renderFunc(viewpoint, scene.triangles, *renderArgs)["render"], 0.0, 1.0)
+                    image = torch.clamp(renderFunc(viewpoint, scene.triangles, *renderArgs, render_flag=render_flag)["render"], 0.0, 1.0)
                     end_event.record()
                     torch.cuda.synchronize()
                     runtime = start_event.elapsed_time(end_event)
@@ -527,7 +607,7 @@ if __name__ == "__main__":
     ntp = NeTxParams(parser)
     parser.add_argument('--debug_from', type=int, default=-1)
     parser.add_argument('--detect_anomaly', action='store_true', default=False)
-    parser.add_argument("--test_iterations", nargs="+", type=int, default=[7_000, 30_000])
+    parser.add_argument("--test_iterations", nargs="+", type=int, default=[7_000, 10_000, 15_000, 20_000, 25_000, 30_000])
     parser.add_argument("--save_iterations", nargs="+", type=int, default=[7_000, 30_000])
     parser.add_argument("--quiet", action="store_true")
     parser.add_argument("--checkpoint_iterations", nargs="+", type=int, default=[])
@@ -537,6 +617,9 @@ if __name__ == "__main__":
     parser.add_argument('--scene_name', default="Garden", type=str)
     parser.add_argument("--use_sparse_adam", action="store_true", default=True)
     parser.add_argument("--indoor", action="store_true", default=False)
+    parser.add_argument("--render_mode", type=str, default="combined",
+                        choices=["combined", "texture_only", "base_only"],
+                        help="Ablation render mode: 'combined' (base+texture), 'texture_only', or 'base_only'")
 
     args = parser.parse_args(sys.argv[1:])
     args.save_iterations.append(args.iterations)
@@ -549,11 +632,22 @@ if __name__ == "__main__":
     safe_state(args.quiet)
 
     lps = lp.extract(args)
+    lps.render_mode = args.render_mode
     ops = op.extract(args)
     pps = pp.extract(args)
 
     if args.indoor:
         ops = update_indoor(ops)
+
+    # Map CLI render_mode to RenderFlags
+    from diff_ntm_rasterization import RenderFlags
+    RENDER_MODE_MAP = {
+        "combined":     RenderFlags.VisualizeBaseAndTexture,
+        "texture_only": RenderFlags.VisualizeTextureOnly,
+        "base_only":    RenderFlags.VisualizeBase,
+    }
+    render_flag = RENDER_MODE_MAP[args.render_mode]
+    print(f"Render mode: {args.render_mode} (flag={render_flag})")
 
     # Configure and run training
     torch.autograd.set_detect_anomaly(args.detect_anomaly)
@@ -570,6 +664,7 @@ if __name__ == "__main__":
              args.scene_name,
              args.use_sparse_adam,
              lpips_fn,
+             render_flag=render_flag,
              )
 
     print("\nTraining complete")

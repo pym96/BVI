@@ -106,6 +106,7 @@ class PipelineParams(ParamGroup):
         self.grid_threshold_factor = 1.0
         self.no_texture_clamp = False
         self.no_texture_antialiasing = False
+        self.texture_upsample_cap = 0
         self.bool_settings = 0
         self.override_settings = -1        
         
@@ -149,7 +150,7 @@ class OptimizationParams(ParamGroup):
         self.percent_dense = 0.01
         
         # SH color and neural texture settings
-        self.feature_lr = 0.0025        
+        self.feature_lr = 0.0016        
         self.lr_grid_init = 0.001         
         self.lr_grid_final = 0.00001
         self.lr_grid_delay_mult = 1.0
@@ -160,8 +161,9 @@ class OptimizationParams(ParamGroup):
         self.lr_mlp_delay_mult = 1.0
         self.lr_mlp_max_steps = 30_000
         
-        self.lambda_texture = 0.5         
-        self.texture_sh_unlock_steps = 1000 
+        self.lambda_texture = 0.5
+        self.texture_loss_target = "auto"
+        self.texture_sh_unlock_steps = 1000
         
         # Learnable window function settings
         self.use_learnable_sigma = False
