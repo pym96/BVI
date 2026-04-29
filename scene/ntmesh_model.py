@@ -140,7 +140,7 @@ class NTMeshModel:
         self.sigma_activation = lambda x: torch.exp(x) + self.min_window_sigma
         self.inverse_sigma_activation = lambda y: torch.log(y - self.min_window_sigma)
 
-    def __init__(self, sh_degree : int, texture_sh_degree: int, next_settings, use_sparse_adam : bool = False):
+    def __init__(self, sh_degree : int, texture_sh_degree: int, next_settings, use_sparse_adam : bool = False, enable_neural_texture: bool = True):
         self._triangles = torch.empty(0) # can be deleted eventually
         self.size_probs_zero = 0.0
         self.size_probs_zero_image_space = 0.0
@@ -167,7 +167,8 @@ class NTMeshModel:
         
         self.max_texture_sh_degree = texture_sh_degree
         self.active_texture_sh_degree = 0
-        self.texture_limit = next_settings.texture_limit 
+        self.texture_limit = next_settings.texture_limit if enable_neural_texture else 0
+        self.neural_texture_enabled = enable_neural_texture
         
         self.optimizer = None
         
@@ -187,12 +188,15 @@ class NTMeshModel:
             prime1=-1640531535,
             prime2=805459861,
         )
-        self.grid = nn.Parameter(0.01 * torch.ones(
-            self.hash_grid_settings.num_levels,
-            self.hash_grid_settings.table_size,
-            self.hash_grid_settings.num_features,
-            device="cuda"
-        ))
+        if self.neural_texture_enabled:
+            self.grid = nn.Parameter(0.01 * torch.ones(
+                self.hash_grid_settings.num_levels,
+                self.hash_grid_settings.table_size,
+                self.hash_grid_settings.num_features,
+                device="cuda"
+            ))
+        else:
+            self.grid = torch.empty(0, device="cuda")
         self.mlp_settings = NTMeshMLPSettings(
             num_layers=next_settings.num_layers,
             input_dim=self.hash_grid_settings.num_levels * self.hash_grid_settings.num_features,
@@ -229,8 +233,12 @@ class NTMeshModel:
         biases_init = torch.cat(biases_init, dim=0).to(device="cuda")
         assert weights_init.shape[0] == num_weights
         assert biases_init.shape[0] == num_biases
-        self.weights = nn.Parameter(weights_init)
-        self.biases = nn.Parameter(biases_init)
+        if self.neural_texture_enabled:
+            self.weights = nn.Parameter(weights_init)
+            self.biases = nn.Parameter(biases_init)
+        else:
+            self.weights = torch.empty(0, device="cuda")
+            self.biases = torch.empty(0, device="cuda")
         
         self.setup_functions()
         
@@ -287,7 +295,7 @@ class NTMeshModel:
                 self.active_sh_degree += 1
 
     def oneupTextureSHdegree(self):
-            if self.active_texture_sh_degree < self.max_texture_sh_degree:
+            if self.neural_texture_enabled and self.active_texture_sh_degree < self.max_texture_sh_degree:
                 self.active_texture_sh_degree += 1
           
     def update_learning_rate(self, iteration):
@@ -312,9 +320,12 @@ class NTMeshModel:
             {'params': [self.vertex_weight], 'lr': training_args.lr_weight, "name": "vertex_weight"},
             {'params': [self._opacity], 'lr': training_args.lr_opacity, "name": "opacity"},
             {'params': [self._sigma], 'lr': training_args.lr_sigma_init, "name": "sigma"},
-            {'params': [self.grid], 'lr': training_args.lr_grid_init, "name": "hash_grid"},
-            {'params': [self.weights, self.biases], 'lr': training_args.lr_mlp_init, "name": "mlp"},
         ]
+        if self.neural_texture_enabled:
+            l.extend([
+                {'params': [self.grid], 'lr': training_args.lr_grid_init, "name": "hash_grid"},
+                {'params': [self.weights, self.biases], 'lr': training_args.lr_mlp_init, "name": "mlp"},
+            ])
                         
         self.optimizer = torch.optim.Adam(l, lr=0.0, eps=1e-15)
 
@@ -328,15 +339,18 @@ class NTMeshModel:
                                             lr_delay_mult=training_args.lr_sigma_delay_mult,
                                             max_steps=training_args.lr_sigma_max_steps)
 
-        self.grid_scheduler_args = get_expon_lr_func(lr_init=training_args.lr_grid_init,
-                                                    lr_final=training_args.lr_grid_final,
-                                                    lr_delay_mult=training_args.lr_grid_delay_mult,
-                                                    max_steps=training_args.lr_grid_max_steps)
-        
-        self.mlp_scheduler_args = get_expon_lr_func(lr_init=training_args.lr_mlp_init,
-                                                    lr_final=training_args.lr_mlp_final,
-                                                    lr_delay_mult=training_args.lr_mlp_delay_mult,
-                                                    max_steps=training_args.lr_mlp_max_steps)        
+        self.grid_scheduler_args = None
+        self.mlp_scheduler_args = None
+        if self.neural_texture_enabled:
+            self.grid_scheduler_args = get_expon_lr_func(lr_init=training_args.lr_grid_init,
+                                                        lr_final=training_args.lr_grid_final,
+                                                        lr_delay_mult=training_args.lr_grid_delay_mult,
+                                                        max_steps=training_args.lr_grid_max_steps)
+            
+            self.mlp_scheduler_args = get_expon_lr_func(lr_init=training_args.lr_mlp_init,
+                                                        lr_final=training_args.lr_mlp_final,
+                                                        lr_delay_mult=training_args.lr_mlp_delay_mult,
+                                                        max_steps=training_args.lr_mlp_max_steps)        
             
     def create_from_pcd(self, pcd : BasicPointCloud, opacity : float, set_sigma : float):
 
@@ -427,10 +441,12 @@ class NTMeshModel:
         point_cloud_state_dict["pixel_count"] = self.pixel_count
         
         # Neural Texture params
-        point_cloud_state_dict["grid"] = self.grid
-        point_cloud_state_dict["weights"] = self.weights
-        point_cloud_state_dict["biases"] = self.biases
-        point_cloud_state_dict["active_texture_sh_degree"] = self.active_texture_sh_degree
+        point_cloud_state_dict["neural_texture_enabled"] = self.neural_texture_enabled
+        if self.neural_texture_enabled:
+            point_cloud_state_dict["grid"] = self.grid
+            point_cloud_state_dict["weights"] = self.weights
+            point_cloud_state_dict["biases"] = self.biases
+            point_cloud_state_dict["active_texture_sh_degree"] = self.active_texture_sh_degree
 
         torch.save(point_cloud_state_dict, os.path.join(path, 'point_cloud_state_dict.pt'))
 
@@ -449,16 +465,24 @@ class NTMeshModel:
         self.pixel_count         = state.get("pixel_count", torch.zeros((self._triangle_indices.shape[0]), dtype=torch.int32, device=device)).to(device).to(torch.int32)
         
         # Neural Texture params
-        if "grid" in state:
+        state_neural_texture_enabled = state.get("neural_texture_enabled", "grid" in state)
+        self.neural_texture_enabled = bool(self.neural_texture_enabled and state_neural_texture_enabled)
+        if self.neural_texture_enabled and "grid" in state:
             self.grid            = state["grid"].to(device).to(torch.float32).detach().clone().requires_grad_(True)
             self.weights         = state["weights"].to(device).to(torch.float32).detach().clone().requires_grad_(True)
             self.biases          = state["biases"].to(device).to(torch.float32).detach().clone().requires_grad_(True)
             self.active_texture_sh_degree = state.get("active_texture_sh_degree", 0)
+        else:
+            self.grid = torch.empty(0, device=device)
+            self.weights = torch.empty(0, device=device)
+            self.biases = torch.empty(0, device=device)
+            self.active_texture_sh_degree = 0
 
         self.opacity_floor = 0.999
 
     def capture(self):
         return (
+            self.neural_texture_enabled,
             self.active_sh_degree,
             self._features_dc,
             self._features_rest,
@@ -470,14 +494,33 @@ class NTMeshModel:
         )
     
     def restore(self, model_args, training_args):
-        (self.active_sh_degree, 
-         self._features_dc, 
-         self._features_rest,
-         self.grid,
-         self.weights,
-         self.biases,
-         self.active_texture_sh_degree,
-         opt_dict) = model_args
+        if len(model_args) == 8:
+            neural_texture_enabled = True
+            (self.active_sh_degree, 
+             self._features_dc, 
+             self._features_rest,
+             self.grid,
+             self.weights,
+             self.biases,
+             self.active_texture_sh_degree,
+             opt_dict) = model_args
+        else:
+            (neural_texture_enabled,
+             self.active_sh_degree, 
+             self._features_dc, 
+             self._features_rest,
+             self.grid,
+             self.weights,
+             self.biases,
+             self.active_texture_sh_degree,
+             opt_dict) = model_args
+        self.neural_texture_enabled = bool(self.neural_texture_enabled and neural_texture_enabled)
+        if not self.neural_texture_enabled:
+            device = self._features_dc.device
+            self.grid = torch.empty(0, device=device)
+            self.weights = torch.empty(0, device=device)
+            self.biases = torch.empty(0, device=device)
+            self.active_texture_sh_degree = 0
         self.training_setup(training_args)
         self.optimizer.load_state_dict(opt_dict)
         # End of original methods, appended densification methods below:

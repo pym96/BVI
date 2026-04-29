@@ -98,16 +98,6 @@ def training(
     
     tb_writer =  prepare_output_and_logger(dataset)
     
-    triangles = NTMeshModel(dataset.sh_degree, dataset.texture_sh_degree, next_settings)
-    scene = Scene(dataset, triangles, opt.set_weight, opt.set_sigma)
-    
-    triangles.training_setup(opt)
-    triangles.add_percentage = opt.add_percentage
-    
-    if checkpoint:
-        (model_params, first_iter) = torch.load(checkpoint)
-        triangles.restore(model_params, opt)
-
     # --- Mode-specific workflow: freeze irrelevant param groups ---
     from diff_ntm_rasterization import RenderFlags
     show_base    = render_flag is None or (render_flag & RenderFlags.VisualizeBase) != 0
@@ -118,12 +108,28 @@ def training(
     print(f"Texture loss target: {texture_loss_target}")
     frozen_group_names = set()
 
+    triangles = NTMeshModel(
+        dataset.sh_degree,
+        dataset.texture_sh_degree,
+        next_settings,
+        enable_neural_texture=show_texture,
+    )
+    scene = Scene(dataset, triangles, opt.set_weight, opt.set_sigma)
+    
+    triangles.training_setup(opt)
+    triangles.add_percentage = opt.add_percentage
+    
+    if checkpoint:
+        (model_params, first_iter) = torch.load(checkpoint)
+        triangles.restore(model_params, opt)
+
     if not show_base:
         # Texture-only: freeze SH feature parameters
         frozen_group_names.update(("f_dc", "f_rest"))
     if not show_texture:
         # Base-only: freeze hash grid and MLP parameters
         frozen_group_names.update(("hash_grid", "mlp"))
+        print("Base-only structural decoupling: neural texture state disabled at model construction.")
     enforce_render_mode_param_state(triangles, frozen_group_names)
 
     bg_color = [1, 1, 1] if dataset.white_background else [0, 0, 0]

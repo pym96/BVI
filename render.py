@@ -54,7 +54,15 @@ def render_set(model_path, name, iteration, views, triangles, pipeline, backgrou
 
 def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParams, next_settings: NeTxParams, skip_train : bool, skip_test : bool, render_mode : str):
     with torch.no_grad():
-        triangles = NTMeshModel(dataset.sh_degree, dataset.texture_sh_degree, next_settings)
+        render_mode = render_mode or "combined"
+        render_flag = RENDER_MODE_MAP[render_mode]
+        show_texture = (render_flag & RenderFlags.VisualizeTexture) != 0
+        triangles = NTMeshModel(
+            dataset.sh_degree,
+            dataset.texture_sh_degree,
+            next_settings,
+            enable_neural_texture=show_texture,
+        )
         triangles.scaling = 4
         scene = Scene(args=dataset,
                   triangles=triangles,
@@ -65,8 +73,8 @@ def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParam
 
         bg_color = [1,1,1] if dataset.white_background else [0, 0, 0]
         background = torch.tensor(bg_color, dtype=torch.float32, device="cuda")
-        render_mode = render_mode or "combined"
-        render_flag = RENDER_MODE_MAP[render_mode]
+        if not show_texture:
+            print("Base-only structural decoupling active during rendering.")
 
         if not skip_train:
              render_set(dataset.model_path, "train", scene.loaded_iter, scene.getTrainCameras(), triangles, pipeline, background, render_flag)

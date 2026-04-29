@@ -132,7 +132,8 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     resolved_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture
     show_base = (resolved_flag & RenderFlags.VisualizeBase) != 0
     show_texture = (resolved_flag & RenderFlags.VisualizeTexture) != 0
-    effective_texture_limit = pc.texture_limit if show_texture else 0
+    neural_texture_enabled = getattr(pc, "neural_texture_enabled", True)
+    effective_texture_limit = pc.texture_limit if (show_texture and neural_texture_enabled) else 0
 
     upsample = pc.scaling
     render_upsample_cap = getattr(pipe, "render_upsample_cap", 0)
@@ -146,6 +147,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     W = upsample * W_init
     
     texture_max_coeff = (pc.max_texture_app_degree + 1)**2
+    texture_sh_degree = pc.active_texture_sh_degree if neural_texture_enabled else 0
     
     raster_settings = NTMeshRasterizationSettings(
         image_height = H,
@@ -157,7 +159,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
         viewmatrix = viewpoint_camera.world_view_transform,
         projmatrix = viewpoint_camera.full_proj_transform,
         sh_degree = pc.active_sh_degree,
-        texture_sh_degree = pc.active_texture_sh_degree,
+        texture_sh_degree = texture_sh_degree,
         texture_max_coeff = texture_max_coeff,
         texture_limit = effective_texture_limit,
         grid_threshold_factor = pipe.grid_threshold_factor,
@@ -194,12 +196,16 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     else:
         colors_precomp = override_color
         
+    grid = pc.grid if neural_texture_enabled else torch.empty(0, device=vertices.device)
+    weights = pc.weights if neural_texture_enabled else torch.empty(0, device=vertices.device)
+    biases = pc.biases if neural_texture_enabled else torch.empty(0, device=vertices.device)
+
     outputs = rasterizer(vertices, 
                          triangles_indices, 
                          vertex_weights.squeeze(), 
-                         pc.grid, 
-                         pc.weights, 
-                         pc.biases, 
+                         grid, 
+                         weights, 
+                         biases, 
                          sigma,
                          scaling,
                          shs,
