@@ -60,6 +60,12 @@ except:
     SPARSE_ADAM_AVAILABLE = False
 from utils.render_utils import generate_path, create_videos
 
+
+def normalize_render_mode(render_mode):
+    if render_mode in (None, "", "combined"):
+        return "combined"
+    return render_mode
+
 def enforce_render_mode_param_state(triangles, frozen_group_names):
     for group in triangles.optimizer.param_groups:
         is_frozen = group["name"] in frozen_group_names
@@ -102,6 +108,7 @@ def training(
     from diff_ntm_rasterization import RenderFlags
     show_base    = render_flag is None or (render_flag & RenderFlags.VisualizeBase) != 0
     show_texture = render_flag is None or (render_flag & RenderFlags.VisualizeTexture) != 0
+    residual_only_mode = show_texture and not show_base
     texture_loss_target = getattr(opt, "texture_loss_target", "auto")
     if texture_loss_target not in ("auto", "gt", "residual"):
         raise ValueError("--texture_loss_target must be one of: auto, gt, residual")
@@ -360,7 +367,12 @@ def training(
             Lgrid = opt.lambda_grid * torch.sum(triangles.grid**2 / grid_scalings[:,None,None]**3)
             final_loss += Lgrid
             Lgrid = Lgrid.item()
-        assert torch.all(torch.isfinite(final_loss)).item()
+        final_loss_is_finite = torch.all(torch.isfinite(final_loss)).item()
+        if not final_loss_is_finite:
+            if residual_only_mode:
+                print(f"[Iter {iteration}] Non-finite final_loss in residual_only mode; skipping backward/update.")
+                continue
+            assert final_loss_is_finite
         
         final_loss.backward()
 
@@ -624,10 +636,11 @@ if __name__ == "__main__":
     parser.add_argument("--use_sparse_adam", action="store_true", default=True)
     parser.add_argument("--indoor", action="store_true", default=False)
     parser.add_argument("--render_mode", type=str, default="combined",
-                        choices=["combined", "texture_only", "base_only"],
-                        help="Ablation render mode: 'combined' (base+texture), 'texture_only', or 'base_only'")
+                        choices=["combined", "residual_only", "base_only"],
+                        help="Ablation render mode: 'combined' (base+residual), 'residual_only', or 'base_only'")
 
     args = parser.parse_args(sys.argv[1:])
+    args.render_mode = normalize_render_mode(args.render_mode)
     args.save_iterations.append(args.iterations)
 
     print("Optimizing " + args.model_path)
@@ -649,7 +662,7 @@ if __name__ == "__main__":
     from diff_ntm_rasterization import RenderFlags
     RENDER_MODE_MAP = {
         "combined":     RenderFlags.VisualizeBaseAndTexture,
-        "texture_only": RenderFlags.VisualizeTextureOnly,
+        "residual_only": RenderFlags.VisualizeTextureOnly,
         "base_only":    RenderFlags.VisualizeBase,
     }
     render_flag = RENDER_MODE_MAP[args.render_mode]

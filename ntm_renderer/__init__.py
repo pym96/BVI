@@ -112,7 +112,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     Args:
         render_flag: RenderFlags value to control output composition.
                      None defaults to RenderFlags.VisualizeBaseAndTexture.
-                     Use RenderFlags.VisualizeTextureOnly for texture-only ablation.
+                     Use RenderFlags.VisualizeTextureOnly for residual-only visualization.
                      Use RenderFlags.VisualizeBase for base-only ablation.
     """
     triangles_indices = pc.get_triangle_indices  # the idx of the 3 vertices of each triangl
