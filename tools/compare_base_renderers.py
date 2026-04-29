@@ -116,9 +116,19 @@ def backend_render_ntm(args: argparse.Namespace) -> None:
         pipeline,
         bg,
         render_flag=RenderFlags.VisualizeBase,
-    )["render"].detach().cpu()
-    torchvision.utils.save_image(out, args.output_png)
-    torch.save(out, args.output_pt)
+    )
+    render_img = out["render"].detach().cpu()
+    torchvision.utils.save_image(render_img, args.output_png)
+    payload = {
+        "render": render_img,
+        "full_image": out["full_image"].detach().cpu(),
+        "scaling": out["scaling"].detach().cpu(),
+        "max_blending": out["max_blending"].detach().cpu(),
+        "triangle_was_rendered": out["triangle_was_rendered"].detach().cpu(),
+        "vertex_depth_out": out["vertex_depth_out"].detach().cpu(),
+        "image_2D": out["image_2D"].detach().cpu(),
+    }
+    torch.save(payload, args.output_pt)
 
 
 def backend_render_mesh(args: argparse.Namespace) -> None:
@@ -149,9 +159,19 @@ def backend_render_mesh(args: argparse.Namespace) -> None:
         dtype=torch.float32,
         device="cuda",
     )
-    out = render(view, triangles, pipeline, bg)["render"].detach().cpu()
-    torchvision.utils.save_image(out, args.output_png)
-    torch.save(out, args.output_pt)
+    out = render(view, triangles, pipeline, bg)
+    render_img = out["render"].detach().cpu()
+    torchvision.utils.save_image(render_img, args.output_png)
+    payload = {
+        "render": render_img,
+        "full_image": out["full_image"].detach().cpu(),
+        "scaling": out["scaling"].detach().cpu(),
+        "max_blending": out["max_blending"].detach().cpu(),
+        "triangle_was_rendered": out["triangle_was_rendered"].detach().cpu(),
+        "vertex_depth_out": out["vertex_depth_out"].detach().cpu(),
+        "image_2D": out["image_2D"].detach().cpu(),
+    }
+    torch.save(payload, args.output_pt)
 
 
 def compute_metrics(mesh_img: torch.Tensor, ntm_img: torch.Tensor) -> dict[str, float]:
@@ -185,6 +205,20 @@ def compute_metrics(mesh_img: torch.Tensor, ntm_img: torch.Tensor) -> dict[str, 
         metrics["lpips"] = float("nan")
 
     return metrics
+
+
+def compare_tensor_stats(mesh_tensor: torch.Tensor, ntm_tensor: torch.Tensor) -> dict[str, float]:
+    mesh_tensor = mesh_tensor.float()
+    ntm_tensor = ntm_tensor.float()
+    diff = ntm_tensor - mesh_tensor
+    mse = torch.mean(diff ** 2).item()
+    mae = torch.mean(torch.abs(diff)).item()
+    max_abs = torch.max(torch.abs(diff)).item()
+    return {
+        "mae": mae,
+        "rmse": mse ** 0.5,
+        "max_abs": max_abs,
+    }
 
 
 def compare_mode(args: argparse.Namespace) -> None:
@@ -232,12 +266,28 @@ def compare_mode(args: argparse.Namespace) -> None:
         cwd=NTM_ROOT,
     )
 
-    mesh_img = torch.load(mesh_pt).float()
-    ntm_img = torch.load(ntm_pt).float()
+    mesh_payload = torch.load(mesh_pt)
+    ntm_payload = torch.load(ntm_pt)
+    mesh_img = mesh_payload["render"].float()
+    ntm_img = ntm_payload["render"].float()
     abs_diff = torch.abs(ntm_img - mesh_img)
     torchvision.utils.save_image(abs_diff / max(abs_diff.max().item(), 1e-8), out_dir / "abs_diff.png")
 
+    full_abs_diff = torch.abs(ntm_payload["full_image"].float() - mesh_payload["full_image"].float())
+    torchvision.utils.save_image(
+        full_abs_diff / max(full_abs_diff.max().item(), 1e-8),
+        out_dir / "abs_diff_full.png",
+    )
+
     metrics = compute_metrics(mesh_img, ntm_img)
+    tensor_comparisons = {
+        "full_image": compare_tensor_stats(mesh_payload["full_image"], ntm_payload["full_image"]),
+        "scaling": compare_tensor_stats(mesh_payload["scaling"], ntm_payload["scaling"]),
+        "max_blending": compare_tensor_stats(mesh_payload["max_blending"], ntm_payload["max_blending"]),
+        "triangle_was_rendered": compare_tensor_stats(mesh_payload["triangle_was_rendered"], ntm_payload["triangle_was_rendered"]),
+        "vertex_depth_out": compare_tensor_stats(mesh_payload["vertex_depth_out"], ntm_payload["vertex_depth_out"]),
+        "image_2D": compare_tensor_stats(mesh_payload["image_2D"], ntm_payload["image_2D"]),
+    }
     summary = {
         "model_path": args.model_path,
         "source_path": os.path.abspath(args.source_path),
@@ -246,6 +296,7 @@ def compare_mode(args: argparse.Namespace) -> None:
         "camera_index": args.camera_index,
         "render_upsample_cap": args.render_upsample_cap,
         "metrics_ntm_vs_mesh": metrics,
+        "tensor_comparisons": tensor_comparisons,
     }
     with open(out_dir / "summary.json", "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
