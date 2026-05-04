@@ -17,7 +17,7 @@ cd "${REPO_ROOT}"
 
 for scene in drjohnson playroom; do
   if [ -d "${DATASET_ROOT}/${scene}" ]; then
-    bash bash_scripts/local_eval_scene.sh "${RUN_NAME}" "${scene}" "${DATASET_ROOT}/${scene}" --render_mode combined --texture_upsample_cap 2
+    bash bash_scripts/local_eval_scene.sh "${RUN_NAME}" "${scene}" "${DATASET_ROOT}/${scene}" --render_mode combined --texture_upsample_cap 2 --indoor
   else
     echo "[ntm-local] skip ${scene}: ${DATASET_ROOT}/${scene} not found"
   fi
