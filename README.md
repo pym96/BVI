@@ -45,3 +45,30 @@ cd fused-ssim
 pip install . --no-build-isolation
 ```
 The codebase will automatically switch to fused_ssim after installation.
+
+## Minimal Usage
+
+Train the full method:
+
+```bash
+python train.py -s <dataset> -m <output> --render_mode combined --eval
+```
+
+Render-mode controls:
+
+```bash
+python train.py -s <dataset> -m <output> --render_mode base_only --eval
+python train.py -s <dataset> -m <output> --render_mode combined --eval
+```
+
+Residual visualization from a trained combined checkpoint:
+
+```bash
+python render.py -m <output> --render_mode residual_only --skip_train
+```
+
+Notes:
+
+- `residual_only` is primarily a visualization/analysis mode for a trained `combined` checkpoint.
+- Training from scratch with `--render_mode residual_only` is not the recommended paper setting, because the branch no longer behaves as a strict residual on top of the base path.
+- `combined` is the full method; `base_only` and `residual_only` are analysis/control modes.
