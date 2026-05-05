@@ -2,6 +2,7 @@
 # 1. Project-Specific Data & Outputs
 # ==========================================
 output/
+outputs/
 # Ignore large 3D point cloud and mesh data
 *.ply
 *.obj
