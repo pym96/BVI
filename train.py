@@ -19,6 +19,7 @@
 #
 
 import os
+import time
 import torch
 from random import randint
 from utils.loss_utils import l1_loss, ssim, vertex_depth_loss_hr
@@ -83,6 +84,13 @@ def resize_like(image, target):
         mode="bilinear",
         align_corners=False,
     ).squeeze(0)
+
+
+def format_wall_clock_duration(total_seconds):
+    hours = int(total_seconds // 3600)
+    minutes = int((total_seconds % 3600) // 60)
+    seconds = total_seconds - hours * 3600 - minutes * 60
+    return f"{hours}h {minutes}m {seconds:.2f}s"
 
 def training(
         dataset, 
@@ -151,6 +159,8 @@ def training(
     ema_loss_for_log = 0.0
     progress_bar = tqdm(range(first_iter, opt.iterations), desc="Training progress")
     first_iter += 1
+    training_wall_start = time.perf_counter()
+    executed_iterations = max(0, opt.iterations - first_iter + 1)
     
     # define the scheduler for sigma and opacity: Training begins
     initial_sigma = opt.set_sigma
@@ -531,7 +541,21 @@ def training(
         enforce_render_mode_param_state(triangles, frozen_group_names)
         scene.save(opt.iterations)
 
+    total_wall_seconds = time.perf_counter() - training_wall_start
+    avg_wall_seconds = total_wall_seconds / executed_iterations if executed_iterations > 0 else 0.0
+    formatted_total_time = format_wall_clock_duration(total_wall_seconds)
+    summary_line = (
+        f"[train.py] wall-clock training time: {formatted_total_time} total, "
+        f"{avg_wall_seconds:.4f}s/iter over {executed_iterations} iterations"
+    )
+    summary_path = os.path.join(dataset.model_path, "training_time_summary.txt")
+    with open(summary_path, "w", encoding="utf-8") as summary_file:
+        summary_file.write(summary_line + "\n")
+        summary_file.write(f"total_wall_seconds={total_wall_seconds:.6f}\n")
+        summary_file.write(f"avg_wall_seconds_per_iter={avg_wall_seconds:.6f}\n")
+        summary_file.write(f"executed_iterations={executed_iterations}\n")
     print("Training is done")
+    print(summary_line)
 
 
 def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapsed, testing_iterations, scene, renderFunc, renderArgs, lpips_fn, render_flag=None):

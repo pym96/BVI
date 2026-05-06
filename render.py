@@ -48,20 +48,43 @@ def normalize_render_mode(render_mode: str | None) -> str:
         return "residual_only"
     return render_mode
 
-def render_set(model_path, name, iteration, views, triangles, pipeline, background, render_flag):
-    render_path = os.path.join(model_path, name, "ours_{}".format(iteration), "renders")
-    gts_path = os.path.join(model_path, name, "ours_{}".format(iteration), "gt")
+def render_set(model_path, name, method_name, views, triangles, pipeline, background, render_flag):
+    render_path = os.path.join(model_path, name, method_name, "renders")
+    gts_path = os.path.join(model_path, name, method_name, "gt")
 
     makedirs(render_path, exist_ok=True)
     makedirs(gts_path, exist_ok=True)
 
+    total_render_ms = 0.0
     for idx, view in enumerate(tqdm(views, desc="Rendering progress")):
+        start_event = torch.cuda.Event(enable_timing=True)
+        end_event = torch.cuda.Event(enable_timing=True)
+        start_event.record()
         rendering = render(view, triangles, pipeline, background, render_flag=render_flag)["render"]
+        end_event.record()
+        torch.cuda.synchronize()
+        total_render_ms += start_event.elapsed_time(end_event)
         gt = view.original_image[0:3, :, :]
         torchvision.utils.save_image(rendering, os.path.join(render_path, '{0:05d}'.format(idx) + ".png"))
         torchvision.utils.save_image(gt, os.path.join(gts_path, '{0:05d}'.format(idx) + ".png"))
 
-def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParams, next_settings: NeTxParams, skip_train : bool, skip_test : bool, render_mode : str):
+    if len(views) > 0 and total_render_ms > 0:
+        avg_render_ms = total_render_ms / len(views)
+        fps = 1000.0 / avg_render_ms
+        print(f"[render.py] {name} split render-only timing: {avg_render_ms:.3f} ms/view, {fps:.2f} FPS")
+    else:
+        print(f"[render.py] {name} split render-only timing unavailable.")
+
+def render_sets(
+    dataset: ModelParams,
+    iteration: int,
+    pipeline: PipelineParams,
+    next_settings: NeTxParams,
+    skip_train: bool,
+    skip_test: bool,
+    render_mode: str,
+    render_tag: str | None,
+):
     with torch.no_grad():
         render_mode = normalize_render_mode(render_mode)
         render_flag = RENDER_MODE_MAP[render_mode]
@@ -84,12 +107,15 @@ def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParam
         background = torch.tensor(bg_color, dtype=torch.float32, device="cuda")
         if not show_texture:
             print("Base-only structural decoupling active during rendering.")
+        method_name = f"ours_{scene.loaded_iter}"
+        if render_tag:
+            method_name = f"{method_name}_{render_tag}"
 
         if not skip_train:
-             render_set(dataset.model_path, "train", scene.loaded_iter, scene.getTrainCameras(), triangles, pipeline, background, render_flag)
+             render_set(dataset.model_path, "train", method_name, scene.getTrainCameras(), triangles, pipeline, background, render_flag)
 
         if not skip_test:
-             render_set(dataset.model_path, "test", scene.loaded_iter, scene.getTestCameras(), triangles, pipeline, background, render_flag)
+             render_set(dataset.model_path, "test", method_name, scene.getTestCameras(), triangles, pipeline, background, render_flag)
 
 if __name__ == "__main__":
     # Set up command line argument parser
@@ -104,10 +130,25 @@ if __name__ == "__main__":
     parser.add_argument("--render_mode", type=str, default=None,
                         choices=["combined", "residual_only", "base_only"],
                         help="Render mode: 'combined', 'residual_only', or 'base_only'.")
+    parser.add_argument(
+        "--render_tag",
+        type=str,
+        default="",
+        help="Optional suffix appended to the output method folder, e.g. ours_30000_cap2.",
+    )
     args = get_combined_args(parser)
     print("Rendering " + args.model_path)
 
     # Initialize system state (RNG)
     safe_state(args.quiet)
 
-    render_sets(model.extract(args), args.iteration, pipeline.extract(args), ntp.extract(args), args.skip_train, args.skip_test, args.render_mode)
+    render_sets(
+        model.extract(args),
+        args.iteration,
+        pipeline.extract(args),
+        ntp.extract(args),
+        args.skip_train,
+        args.skip_test,
+        args.render_mode,
+        args.render_tag,
+    )
