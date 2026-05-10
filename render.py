@@ -51,6 +51,7 @@ def normalize_render_mode(render_mode: str | None) -> str:
 def render_set(model_path, name, method_name, views, triangles, pipeline, background, render_flag):
     render_path = os.path.join(model_path, name, method_name, "renders")
     gts_path = os.path.join(model_path, name, method_name, "gt")
+    method_path = os.path.join(model_path, name, method_name)
 
     makedirs(render_path, exist_ok=True)
     makedirs(gts_path, exist_ok=True)
@@ -71,7 +72,16 @@ def render_set(model_path, name, method_name, views, triangles, pipeline, backgr
     if len(views) > 0 and total_render_ms > 0:
         avg_render_ms = total_render_ms / len(views)
         fps = 1000.0 / avg_render_ms
-        print(f"[render.py] {name} split render-only timing: {avg_render_ms:.3f} ms/view, {fps:.2f} FPS")
+        summary_line = f"[render.py] {name} split render-only timing: {avg_render_ms:.3f} ms/view, {fps:.2f} FPS"
+        summary_path = os.path.join(method_path, "render_time_summary.txt")
+        with open(summary_path, "w", encoding="utf-8") as summary_file:
+            summary_file.write(summary_line + "\n")
+            summary_file.write(f"split={name}\n")
+            summary_file.write(f"num_views={len(views)}\n")
+            summary_file.write(f"total_render_ms={total_render_ms:.6f}\n")
+            summary_file.write(f"avg_render_ms_per_view={avg_render_ms:.6f}\n")
+            summary_file.write(f"fps={fps:.6f}\n")
+        print(summary_line)
     else:
         print(f"[render.py] {name} split render-only timing unavailable.")
 
