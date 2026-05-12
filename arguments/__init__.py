@@ -88,7 +88,7 @@ class NeTxParams(ParamGroup):
         self.texture_limit = 1
         self.num_levels = 16
         self.minres = 16
-        self.maxres = 1024
+        self.maxres = 512
         self.mlp_hidden_dim = 64
         self.mlp_output_dim = 48
         self.mlp_input_bias = 0.0
@@ -248,6 +248,22 @@ def get_combined_args(parser : ArgumentParser):
     cfgfile_string = "Namespace()"
     args_cmdline = parser.parse_args(cmdlne_string)
 
+    # Track which arguments were explicitly provided on the command line so
+    # saved cfg_args remain the source of truth for omitted options.
+    option_to_dest = {}
+    for action in parser._actions:
+        for option in action.option_strings:
+            option_to_dest[option] = action.dest
+
+    explicit_dests = set()
+    for token in cmdlne_string:
+        if not token.startswith("-"):
+            continue
+        option = token.split("=", 1)[0]
+        dest = option_to_dest.get(option)
+        if dest is not None:
+            explicit_dests.add(dest)
+
     try:
         cfgfilepath = os.path.join(args_cmdline.model_path, "cfg_args")
         print("Looking for config file in", cfgfilepath)
@@ -259,8 +275,11 @@ def get_combined_args(parser : ArgumentParser):
         pass
     args_cfgfile = eval(cfgfile_string)
 
-    merged_dict = vars(args_cfgfile).copy()
+    # Start from parser defaults so older/incomplete cfg_args files still
+    # receive any missing attributes, then let saved cfg_args override them.
+    merged_dict = vars(args_cmdline).copy()
+    merged_dict.update(vars(args_cfgfile))
     for k,v in vars(args_cmdline).items():
-        if v != None:
+        if k in explicit_dests:
             merged_dict[k] = v
     return Namespace(**merged_dict)
