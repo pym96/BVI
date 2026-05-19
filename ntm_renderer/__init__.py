@@ -145,7 +145,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
 
     H = upsample * H_init
     W = upsample * W_init
-    
+
     texture_max_coeff = (pc.max_texture_app_degree + 1)**2
     texture_sh_degree = pc.active_texture_sh_degree if neural_texture_enabled else 0
     
@@ -162,6 +162,9 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
         texture_sh_degree = texture_sh_degree,
         texture_max_coeff = texture_max_coeff,
         texture_limit = effective_texture_limit,
+        texture_query_mode = pc.texture_query_mode,
+        local_basis_count = pc.local_basis_count,
+        residual_sh_degree = pc.residual_sh_degree,
         grid_threshold_factor = pipe.grid_threshold_factor,
         campos = viewpoint_camera.camera_center,
         prefiltered = False,
@@ -235,6 +238,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     texture_ids = extra_info["texture_ids"]
     texture_weights = extra_info["texture_weights"]
     texture_depths = extra_info["texture_depths"]
+    texture_barys = extra_info["texture_barys"]
     
     vertices_cam = transform_point_4x3(vertices, viewpoint_camera.world_view_transform,)  # (V, 3)
     vertex_depths_pytorch =vertices_cam[:, 2]  # (V,)
@@ -254,6 +258,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
             "texture_ids": texture_ids,
             "texture_weights": texture_weights,
             "texture_depths": texture_depths,
+            "texture_barys": texture_barys,
             "out_no_texture": extra_info["out_no_texture"],
             "out_texture": extra_info["out_texture"],
         }    

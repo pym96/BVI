@@ -444,6 +444,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
      int* __restrict__ out_texture_ids,
      float* __restrict__ out_texture_weights,
      float* __restrict__ out_texture_depths,
+     float* __restrict__ out_texture_barys,
      float* __restrict__ max_blending,
      int* __restrict__ was_rendered)
  {
@@ -758,6 +759,11 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
                 if (out_texture_ids) out_texture_ids[k * H * W + pix_id] = texture_id_buffer[k];
                 if (out_texture_weights) out_texture_weights[k * H * W + pix_id] = texture_weight_buffer[k];
                 if (out_texture_depths) out_texture_depths[k * H * W + pix_id] = texture_depth_buffer[k];
+                if (out_texture_barys) {
+                    int bary_base = 2 * (k * H * W + pix_id);
+                    out_texture_barys[bary_base] = texture_bary_b0_buffer[k];
+                    out_texture_barys[bary_base + 1] = texture_bary_b1_buffer[k];
+                }
             }
         }
      }
@@ -790,6 +796,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
 		 int* out_texture_id,
 		 float* out_texture_weights,
 		 float* out_texture_depths,
+		 float* out_texture_barys,
 		 float* max_blending,
 		 int* was_rendered)
  {
@@ -819,6 +826,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
 		 out_texture_id,												\
 		 out_texture_weights,											\
 		 out_texture_depths,											\
+		 out_texture_barys,												\
 		 max_blending,													\
 		 was_rendered													\
 		 );

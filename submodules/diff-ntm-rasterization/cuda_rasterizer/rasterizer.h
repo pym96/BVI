@@ -67,6 +67,7 @@ namespace CudaRasterizer
             int *out_texture_id,
             float *out_texture_weights,
             float *out_texutre_depths,
+            float *out_texture_barys,
             int *radii,
             const int texture_limit,
             const FORWARD::RenderFlags render_flag,

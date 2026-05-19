@@ -110,6 +110,7 @@
 		 int* out_texture_id,
 		 float* out_texture_weights,
 		 float* out_texture_depths,
+		 float* out_texture_barys,
 		 float* max_blending,
 		 int* was_rendered);
  }

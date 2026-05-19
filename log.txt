@@ -1,0 +1,6 @@
+2026-05-19
+- Added a sparse_separable neural texture query mode for local-spatial x SH residual decoding while preserving dense as the default baseline.
+- Added per-texture-slot barycentric output from the CUDA rasterizer so dense and sparse modes use matched triangle-local coordinates for each texture candidate.
+- Python syntax checks passed. CUDA rebuild was attempted but stopped before compilation because CUDA_HOME is not set in the current shell environment.
+- Added wall-clock training time summarization to train.py. Training now writes total seconds, average seconds per iteration, and executed iteration count to training_time_summary.txt under the model output directory, and logs the same totals to TensorBoard when available.
+- Added render-only FPS timing summaries to render.py. Each rendered train/test split now writes render_time_summary.txt under its ours_<iteration> output directory with total render milliseconds, average milliseconds per view, FPS, and view count.
