@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+if [ "$#" -lt 3 ]; then
+  echo "Usage: bash bash_scripts/local_train_scene.sh <run_name> <scene_name> <source_path> [train args...]"
+  echo "Example:"
+  echo "  CUDA_VISIBLE_DEVICES=0 bash bash_scripts/local_train_scene.sh gabor_v2_tandt train /data/public/wrt/vision/pjx/dataset/colmap_tandt_db/tandt/train"
+  exit 1
+fi
+
+RUN_NAME="$1"
+SCENE_NAME="$2"
+SOURCE_PATH="$3"
+shift 3
+
+PYTHON_BIN="${PYTHON_BIN:-python}"
+MODEL_ROOT="${MODEL_ROOT:-outputs}"
+MODEL_PATH="${MODEL_ROOT}/${RUN_NAME}/${SCENE_NAME}"
+
+mkdir -p "$(dirname "${MODEL_PATH}")"
+
+echo "[ntm-clean-train] scene=${SCENE_NAME}"
+echo "[ntm-clean-train] source=${SOURCE_PATH}"
+echo "[ntm-clean-train] model=${MODEL_PATH}"
+echo "[ntm-clean-train] cuda_visible_devices=${CUDA_VISIBLE_DEVICES:-unset}"
+
+"${PYTHON_BIN}" train.py \
+  -s "${SOURCE_PATH}" \
+  -m "${MODEL_PATH}" \
+  --scene_name "${SCENE_NAME}" \
+  --quiet \
+  --eval \
+  --render_mode combined \
+  --texture_query_mode sparse_separable \
+  --local_basis_count 4 \
+  --residual_sh_degree 1 \
+  --mlp_output_dim 48 \
+  "$@"
