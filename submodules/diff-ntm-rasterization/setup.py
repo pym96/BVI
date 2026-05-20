@@ -19,6 +19,7 @@ setup(
                 "cuda_rasterizer/adam.cu",
                 "cuda_rasterizer/query_grid.cu",
                 "cuda_rasterizer/spherical_harmonics.cu",
+                "cuda_rasterizer/texture_compose.cu",
                 "rasterize_points.cu",
                 "ext.cpp"
             ],
