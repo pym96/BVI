@@ -15,6 +15,9 @@ shift 3
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
 MODEL_ROOT="${MODEL_ROOT:-outputs}"
+ITERATION="${ITERATION:-30000}"
+SKIP_RENDER="${SKIP_RENDER:-0}"
+SKIP_METRICS="${SKIP_METRICS:-0}"
 MODEL_PATH="${MODEL_ROOT}/${RUN_NAME}/${SCENE_NAME}"
 
 mkdir -p "$(dirname "${MODEL_PATH}")"
@@ -23,6 +26,7 @@ echo "[ntm-clean-train] scene=${SCENE_NAME}"
 echo "[ntm-clean-train] source=${SOURCE_PATH}"
 echo "[ntm-clean-train] model=${MODEL_PATH}"
 echo "[ntm-clean-train] cuda_visible_devices=${CUDA_VISIBLE_DEVICES:-unset}"
+echo "[ntm-clean-train] iteration=${ITERATION}"
 
 "${PYTHON_BIN}" train.py \
   -s "${SOURCE_PATH}" \
@@ -36,3 +40,18 @@ echo "[ntm-clean-train] cuda_visible_devices=${CUDA_VISIBLE_DEVICES:-unset}"
   --residual_sh_degree 1 \
   --mlp_output_dim 48 \
   "$@"
+
+if [ "${SKIP_RENDER}" != "1" ]; then
+  echo "[ntm-clean-train] render test split for scene=${SCENE_NAME}"
+  "${PYTHON_BIN}" render.py \
+    --iteration "${ITERATION}" \
+    -s "${SOURCE_PATH}" \
+    -m "${MODEL_PATH}" \
+    --skip_train \
+    --quiet
+fi
+
+if [ "${SKIP_METRICS}" != "1" ]; then
+  echo "[ntm-clean-train] metrics for scene=${SCENE_NAME}"
+  "${PYTHON_BIN}" metrics.py -m "${MODEL_PATH}"
+fi
