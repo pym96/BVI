@@ -19,7 +19,7 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-OUTDOOR_SCENES=(bicycle garden stump)
+OUTDOOR_SCENES=(bicycle garden stump flowers treehill)
 INDOOR_SCENES=(room counter kitchen bonsai)
 
 cd "${REPO_ROOT}"
