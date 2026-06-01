@@ -31,6 +31,23 @@ from simple_knn._C import distCUDA2
 import math
 import rdel
 from diff_ntm_rasterization import NTMeshHashGridSettings, NTMeshMLPSettings, NTMeshRasterizationSettings, NTMeshField, TextureQueryModes
+import tinycudann as tcnn
+
+
+def init_tcnn_mlp_weights(mlp_settings, seed=1337):
+    network_config = {
+        "otype": "FullyFusedMLP",
+        "activation": "ReLU",
+        "output_activation": "None",
+        "n_neurons": mlp_settings.hidden_dim,
+        "n_hidden_layers": mlp_settings.num_layers,
+    }
+    native_tcnn_module = tcnn.modules._C.create_network(
+        mlp_settings.input_dim,
+        mlp_settings.output_dim,
+        network_config,
+    )
+    return native_tcnn_module.initial_params(seed).to(device="cuda", dtype=torch.float32)
 
 
 def random_rotation_matrices(num_matrices, device='cpu'):
@@ -226,21 +243,9 @@ class NTMeshModel:
                     "sparse_separable requires mlp_output_dim >= "
                     f"local_basis_count * (residual_sh_degree + 1)^2 * 3 = {required_output_dim}"
                 )
-        num_weights = self.mlp_settings.input_dim * self.mlp_settings.hidden_dim +\
-                    (self.mlp_settings.num_layers - 1) * self.mlp_settings.hidden_dim * self.mlp_settings.hidden_dim +\
-                    self.mlp_settings.hidden_dim * self.mlp_settings.output_dim
         num_biases = self.mlp_settings.num_layers * self.mlp_settings.hidden_dim + self.mlp_settings.output_dim
-        weight_factor = 1.0
         bias_factor = 0.0
-        weights_init = [
-            weight_factor * (torch.rand(self.mlp_settings.input_dim * self.mlp_settings.hidden_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.input_dim),
-        ] + [
-            weight_factor * (torch.rand(self.mlp_settings.hidden_dim * self.mlp_settings.hidden_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.hidden_dim) \
-            for i in range(self.mlp_settings.num_layers - 1)
-        ] + [
-            weight_factor * (torch.rand(self.mlp_settings.hidden_dim * self.mlp_settings.output_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.hidden_dim),
-        ]
-        weights_init = torch.cat(weights_init, dim=0).to(device="cuda")
+        weights_init = init_tcnn_mlp_weights(self.mlp_settings)
         # Note that the biases aren't actually used in the NVIDIA Instant-NGP implementation
         biases_init = [
             bias_factor * (torch.rand(self.mlp_settings.hidden_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.input_dim),
@@ -251,7 +256,6 @@ class NTMeshModel:
             bias_factor * (torch.rand(self.mlp_settings.output_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.hidden_dim),
         ]
         biases_init = torch.cat(biases_init, dim=0).to(device="cuda")
-        assert weights_init.shape[0] == num_weights
         assert biases_init.shape[0] == num_biases
         if self.neural_texture_enabled:
             self.weights = nn.Parameter(weights_init)
