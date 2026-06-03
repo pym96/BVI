@@ -55,6 +55,13 @@ def texture_query_mode_name(texture_query_mode):
         return "sparse_separable"
     return f"unknown_{texture_query_mode}"
 
+def parse_texture_query_mode(texture_query_mode):
+    if texture_query_mode == "dense":
+        return TextureQueryModes.Dense
+    if texture_query_mode == "sparse_separable":
+        return TextureQueryModes.SparseSeparable
+    raise ValueError("--render_texture_query_mode_override must be one of: checkpoint, dense, sparse_separable")
+
 def estimate_query_summary(render_pkg, triangles):
     texture_ids = render_pkg.get("texture_ids", None)
     texture_weights = render_pkg.get("texture_weights", None)
@@ -177,7 +184,16 @@ def render_set(model_path, name, iteration, views, triangles, pipeline, backgrou
     else:
         print(f"[render.py] {name} split render-only timing unavailable.")
 
-def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParams, next_settings: NeTxParams, skip_train : bool, skip_test : bool, render_mode : str):
+def render_sets(
+    dataset : ModelParams,
+    iteration : int,
+    pipeline : PipelineParams,
+    next_settings: NeTxParams,
+    skip_train : bool,
+    skip_test : bool,
+    render_mode : str,
+    render_texture_query_mode_override : str,
+):
     with torch.no_grad():
         render_mode = normalize_render_mode(render_mode)
         render_flag = RENDER_MODE_MAP[render_mode]
@@ -195,6 +211,14 @@ def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParam
                   set_sigma=None,
                   load_iteration=iteration,
                   shuffle=False)
+        loaded_texture_query_mode = triangles.texture_query_mode
+        if render_texture_query_mode_override != "checkpoint":
+            triangles.texture_query_mode = parse_texture_query_mode(render_texture_query_mode_override)
+            print(
+                "[render.py] overriding texture_query_mode for render: "
+                f"{texture_query_mode_name(loaded_texture_query_mode)} -> "
+                f"{texture_query_mode_name(triangles.texture_query_mode)}"
+            )
 
         bg_color = [1,1,1] if dataset.white_background else [0, 0, 0]
         background = torch.tensor(bg_color, dtype=torch.float32, device="cuda")
@@ -220,10 +244,22 @@ if __name__ == "__main__":
     parser.add_argument("--render_mode", type=str, default=None,
                         choices=["combined", "residual_only", "base_only"],
                         help="Render mode: 'combined', 'residual_only', or 'base_only'.")
+    parser.add_argument("--render_texture_query_mode_override", type=str, default="checkpoint",
+                        choices=["checkpoint", "dense", "sparse_separable"],
+                        help="Render-only texture query mode override. Default keeps the checkpoint mode.")
     args = get_combined_args(parser)
     print("Rendering " + args.model_path)
 
     # Initialize system state (RNG)
     safe_state(args.quiet)
 
-    render_sets(model.extract(args), args.iteration, pipeline.extract(args), ntp.extract(args), args.skip_train, args.skip_test, args.render_mode)
+    render_sets(
+        model.extract(args),
+        args.iteration,
+        pipeline.extract(args),
+        ntp.extract(args),
+        args.skip_train,
+        args.skip_test,
+        args.render_mode,
+        args.render_texture_query_mode_override,
+    )

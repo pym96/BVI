@@ -91,6 +91,26 @@ def format_wall_clock_duration(total_seconds):
     seconds = total_seconds - hours * 3600 - minutes * 60
     return f"{hours}h {minutes}m {seconds:.2f}s"
 
+def bytes_to_mib(num_bytes):
+    return num_bytes / (1024.0 * 1024.0)
+
+def cuda_memory_stats(device=None):
+    if not torch.cuda.is_available():
+        return {
+            "current_allocated_bytes": 0,
+            "peak_allocated_bytes": 0,
+            "current_reserved_bytes": 0,
+            "peak_reserved_bytes": 0,
+        }
+    if device is None:
+        device = torch.cuda.current_device()
+    return {
+        "current_allocated_bytes": torch.cuda.memory_allocated(device),
+        "peak_allocated_bytes": torch.cuda.max_memory_allocated(device),
+        "current_reserved_bytes": torch.cuda.memory_reserved(device),
+        "peak_reserved_bytes": torch.cuda.max_memory_reserved(device),
+    }
+
 def training(
         dataset, 
         opt, 
@@ -117,9 +137,13 @@ def training(
     show_texture = render_flag is None or (render_flag & RenderFlags.VisualizeTexture) != 0
     residual_only_mode = show_texture and not show_base
     texture_loss_target = getattr(opt, "texture_loss_target", "auto")
-    if texture_loss_target not in ("auto", "gt", "residual"):
-        raise ValueError("--texture_loss_target must be one of: auto, gt, residual")
+    if texture_loss_target not in ("auto", "gt", "residual", "none"):
+        raise ValueError("--texture_loss_target must be one of: auto, gt, residual, none")
     print(f"Texture loss target: {texture_loss_target}")
+    image_loss_weight = float(getattr(opt, "image_loss_weight", 1.0))
+    if image_loss_weight < 0:
+        raise ValueError("--image_loss_weight must be non-negative")
+    print(f"Image loss weight: {image_loss_weight}")
     frozen_group_names = set()
 
     triangles = NTMeshModel(
@@ -160,6 +184,9 @@ def training(
     first_iter += 1
     training_wall_start = time.perf_counter()
     executed_iterations = max(0, opt.iterations - first_iter + 1)
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
     
     # define the scheduler for sigma and opacity: Training begins
     initial_sigma = opt.set_sigma
@@ -278,7 +305,8 @@ def training(
         mask = pixel_count > triangles.pixel_count
         triangles.pixel_count[mask] = pixel_count[mask]
         
-        final_loss = (1.0 - opt.lambda_dssim) * L1_loss + opt.lambda_dssim * (1.0 - ssim_value)
+        image_reconstruction_loss = (1.0 - opt.lambda_dssim) * L1_loss + opt.lambda_dssim * (1.0 - ssim_value)
+        final_loss = image_loss_weight * image_reconstruction_loss
 
         # Opacity loss, infinite for this loss 
         Lweight_pure = 0.0
@@ -348,7 +376,7 @@ def training(
 
             
         Ltexture = 0.0
-        if opt.lambda_texture > 0 and show_texture:
+        if opt.lambda_texture > 0 and show_texture and texture_loss_target != "none":
             out_texture = render_pkg["out_texture"]
             resolved_texture_target = texture_loss_target
             if resolved_texture_target == "auto":
@@ -398,6 +426,8 @@ def training(
             loss_dict = {
                 'L1_loss': L1_loss.item() if isinstance(L1_loss, torch.Tensor) else L1_loss,
                 'SSIM_loss': (1.0 - ssim_value).item() if isinstance(ssim_value, torch.Tensor) else (1.0 - ssim_value),
+                'image_reconstruction_loss': image_reconstruction_loss.item() if isinstance(image_reconstruction_loss, torch.Tensor) else image_reconstruction_loss,
+                'image_loss_weight': image_loss_weight,
                 'opacity_loss': Lweight.item() if isinstance(Lweight, torch.Tensor) else Lweight,
                 'vertex_depth_loss': Lvertex_depth.item() if isinstance(Lvertex_depth, torch.Tensor) else Lvertex_depth,
                 'depth_loss': Ll1depth.item() if isinstance(Ll1depth, torch.Tensor) else Ll1depth,
@@ -543,6 +573,7 @@ def training(
     total_wall_seconds = time.perf_counter() - training_wall_start
     avg_wall_seconds = total_wall_seconds / executed_iterations if executed_iterations > 0 else 0.0
     formatted_total_time = format_wall_clock_duration(total_wall_seconds)
+    memory_stats = cuda_memory_stats()
     summary_line = (
         f"[train.py] wall-clock training time: {formatted_total_time} total, "
         f"{avg_wall_seconds:.4f}s/iter over {executed_iterations} iterations"
@@ -553,13 +584,28 @@ def training(
         summary_file.write(f"total_wall_seconds={total_wall_seconds:.6f}\n")
         summary_file.write(f"avg_wall_seconds_per_iter={avg_wall_seconds:.6f}\n")
         summary_file.write(f"executed_iterations={executed_iterations}\n")
+        summary_file.write(f"current_allocated_bytes={memory_stats['current_allocated_bytes']}\n")
+        summary_file.write(f"peak_allocated_bytes={memory_stats['peak_allocated_bytes']}\n")
+        summary_file.write(f"current_reserved_bytes={memory_stats['current_reserved_bytes']}\n")
+        summary_file.write(f"peak_reserved_bytes={memory_stats['peak_reserved_bytes']}\n")
+        summary_file.write(f"current_allocated_mib={bytes_to_mib(memory_stats['current_allocated_bytes']):.3f}\n")
+        summary_file.write(f"peak_allocated_mib={bytes_to_mib(memory_stats['peak_allocated_bytes']):.3f}\n")
+        summary_file.write(f"current_reserved_mib={bytes_to_mib(memory_stats['current_reserved_bytes']):.3f}\n")
+        summary_file.write(f"peak_reserved_mib={bytes_to_mib(memory_stats['peak_reserved_bytes']):.3f}\n")
 
     if tb_writer:
         tb_writer.add_scalar("train_wall_time/total_seconds", total_wall_seconds, opt.iterations)
         tb_writer.add_scalar("train_wall_time/avg_seconds_per_iter", avg_wall_seconds, opt.iterations)
+        tb_writer.add_scalar("train_cuda_memory/peak_allocated_mib", bytes_to_mib(memory_stats["peak_allocated_bytes"]), opt.iterations)
+        tb_writer.add_scalar("train_cuda_memory/peak_reserved_mib", bytes_to_mib(memory_stats["peak_reserved_bytes"]), opt.iterations)
 
     print("Training is done")
     print(summary_line)
+    print(
+        "[train.py] peak CUDA memory: "
+        f"{bytes_to_mib(memory_stats['peak_allocated_bytes']):.1f} MiB allocated, "
+        f"{bytes_to_mib(memory_stats['peak_reserved_bytes']):.1f} MiB reserved"
+    )
 
 
 def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapsed, testing_iterations, scene, renderFunc, renderArgs, lpips_fn, render_flag=None):
