@@ -137,12 +137,16 @@ def training(
     show_texture = render_flag is None or (render_flag & RenderFlags.VisualizeTexture) != 0
     residual_only_mode = show_texture and not show_base
     texture_loss_target = getattr(opt, "texture_loss_target", "auto")
-    if texture_loss_target not in ("auto", "gt", "residual", "none"):
-        raise ValueError("--texture_loss_target must be one of: auto, gt, residual, none")
+    if texture_loss_target == "final":
+        texture_loss_target = "image_only"
+    if texture_loss_target not in ("auto", "gt", "residual", "image_only", "none"):
+        raise ValueError("--texture_loss_target must be one of: auto, gt, residual, image_only, none")
     print(f"Texture loss target: {texture_loss_target}")
     image_loss_weight = float(getattr(opt, "image_loss_weight", 1.0))
     if image_loss_weight < 0:
         raise ValueError("--image_loss_weight must be non-negative")
+    if texture_loss_target == "image_only" and image_loss_weight <= 0:
+        raise ValueError("--texture_loss_target image_only requires --image_loss_weight > 0")
     print(f"Image loss weight: {image_loss_weight}")
     frozen_group_names = set()
 
@@ -376,7 +380,7 @@ def training(
 
             
         Ltexture = 0.0
-        if opt.lambda_texture > 0 and show_texture and texture_loss_target != "none":
+        if opt.lambda_texture > 0 and show_texture and texture_loss_target not in ("image_only", "none"):
             out_texture = render_pkg["out_texture"]
             resolved_texture_target = texture_loss_target
             if resolved_texture_target == "auto":
