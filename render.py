@@ -51,6 +51,8 @@ def normalize_render_mode(render_mode: str | None) -> str:
 def texture_query_mode_name(texture_query_mode):
     if texture_query_mode == TextureQueryModes.Dense:
         return "dense"
+    if texture_query_mode == TextureQueryModes.Centroid:
+        return "centroid"
     if texture_query_mode == TextureQueryModes.SparseSeparable:
         return "sparse_separable"
     return f"unknown_{texture_query_mode}"
@@ -58,9 +60,11 @@ def texture_query_mode_name(texture_query_mode):
 def parse_texture_query_mode(texture_query_mode):
     if texture_query_mode == "dense":
         return TextureQueryModes.Dense
+    if texture_query_mode == "centroid":
+        return TextureQueryModes.Centroid
     if texture_query_mode == "sparse_separable":
         return TextureQueryModes.SparseSeparable
-    raise ValueError("--render_texture_query_mode_override must be one of: checkpoint, dense, sparse_separable")
+    raise ValueError("--render_texture_query_mode_override must be one of: checkpoint, dense, centroid, sparse_separable")
 
 def estimate_query_summary(render_pkg, triangles):
     texture_ids = render_pkg.get("texture_ids", None)
@@ -71,6 +75,7 @@ def estimate_query_summary(render_pkg, triangles):
             "valid_sample_count": 0,
             "unique_triangle_count": 0,
             "dense_query_count": 0,
+            "centroid_query_count": 0,
             "sparse_anchor_query_count": 0,
             "executed_query_count": 0,
             "hash_grid_activation_elements": 0,
@@ -90,11 +95,14 @@ def estimate_query_summary(render_pkg, triangles):
     valid_sample_count = int(valid_ids.numel())
     unique_triangle_count = int(torch.unique(valid_ids).numel()) if valid_sample_count > 0 else 0
     dense_query_count = valid_sample_count
+    centroid_query_count = unique_triangle_count
     sparse_anchor_query_count = 4 * unique_triangle_count
 
     texture_query_mode = getattr(triangles, "texture_query_mode", TextureQueryModes.Dense)
     if texture_query_mode == TextureQueryModes.SparseSeparable:
         executed_query_count = sparse_anchor_query_count
+    elif texture_query_mode == TextureQueryModes.Centroid:
+        executed_query_count = centroid_query_count
     elif texture_query_mode == TextureQueryModes.Dense:
         executed_query_count = dense_query_count
     else:
@@ -111,6 +119,7 @@ def estimate_query_summary(render_pkg, triangles):
         "valid_sample_count": valid_sample_count,
         "unique_triangle_count": unique_triangle_count,
         "dense_query_count": dense_query_count,
+        "centroid_query_count": centroid_query_count,
         "sparse_anchor_query_count": sparse_anchor_query_count,
         "executed_query_count": executed_query_count,
         "hash_grid_activation_elements": hash_grid_activation_elements,
@@ -134,6 +143,7 @@ def render_set(model_path, name, iteration, views, triangles, pipeline, backgrou
         "valid_sample_count": 0,
         "unique_triangle_count": 0,
         "dense_query_count": 0,
+        "centroid_query_count": 0,
         "sparse_anchor_query_count": 0,
         "executed_query_count": 0,
         "hash_grid_activation_elements": 0,
@@ -175,9 +185,11 @@ def render_set(model_path, name, iteration, views, triangles, pipeline, backgrou
                 summary_file.write(f"{key}={value}\n")
                 summary_file.write(f"avg_{key}_per_view={value / len(views):.6f}\n")
             dense_total = query_totals["dense_query_count"]
+            centroid_total = query_totals["centroid_query_count"]
             sparse_total = query_totals["sparse_anchor_query_count"]
             executed_total = query_totals["executed_query_count"]
             if dense_total > 0:
+                summary_file.write(f"centroid_to_dense_query_ratio={centroid_total / dense_total:.6f}\n")
                 summary_file.write(f"sparse_anchor_to_dense_query_ratio={sparse_total / dense_total:.6f}\n")
                 summary_file.write(f"executed_to_dense_query_ratio={executed_total / dense_total:.6f}\n")
         print(summary_line)
@@ -245,7 +257,7 @@ if __name__ == "__main__":
                         choices=["combined", "residual_only", "base_only"],
                         help="Render mode: 'combined', 'residual_only', or 'base_only'.")
     parser.add_argument("--render_texture_query_mode_override", type=str, default="checkpoint",
-                        choices=["checkpoint", "dense", "sparse_separable"],
+                        choices=["checkpoint", "dense", "centroid", "sparse_separable"],
                         help="Render-only texture query mode override. Default keeps the checkpoint mode.")
     args = get_combined_args(parser)
     print("Rendering " + args.model_path)

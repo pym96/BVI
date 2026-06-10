@@ -189,10 +189,12 @@ class NTMeshModel:
         texture_query_mode = getattr(next_settings, "texture_query_mode", "dense")
         if texture_query_mode == "dense":
             self.texture_query_mode = TextureQueryModes.Dense
+        elif texture_query_mode == "centroid":
+            self.texture_query_mode = TextureQueryModes.Centroid
         elif texture_query_mode == "sparse_separable":
             self.texture_query_mode = TextureQueryModes.SparseSeparable
         else:
-            raise ValueError("--texture_query_mode must be one of: dense, sparse_separable")
+            raise ValueError("--texture_query_mode must be one of: dense, centroid, sparse_separable")
         self.local_basis_count = getattr(next_settings, "local_basis_count", 4)
         self.residual_sh_degree = getattr(next_settings, "residual_sh_degree", 1)
         if self.local_basis_count < 1:

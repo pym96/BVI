@@ -25,6 +25,7 @@ from .utils import _make_lazy_cuda_func, cpu_deep_copy_tuple
 from .query_field import NTMeshField
 from .texture_strategies import (
     TextureQueryModes,
+    texture_mesh_centroid,
     texture_mesh_dense,
     texture_mesh_sparse_separable,
 )
@@ -289,6 +290,20 @@ class NTMeshRasterizer(nn.Module):
         if raster_settings.texture_limit > 0 and show_texture:
             if raster_settings.texture_query_mode == TextureQueryModes.Dense:
                 out_texture = texture_mesh_dense(
+                        vertices,
+                        triangles_indices,
+                        grid,
+                        weights,
+                        biases,
+                        raster_settings,
+                        hash_grid_settings,
+                        mlp_settings,
+                        texture_ids,
+                        texture_weights,
+                        texture_barys,
+                      )
+            elif raster_settings.texture_query_mode == TextureQueryModes.Centroid:
+                out_texture = texture_mesh_centroid(
                         vertices,
                         triangles_indices,
                         grid,
