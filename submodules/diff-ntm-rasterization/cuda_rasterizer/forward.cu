@@ -602,6 +602,9 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
 			 // Update the maximum blending weight in a thread-safe way
 			 atomicMax(((int*)max_blending) + j_id, *((int*)(&blending_weight)));
 
+			 // TODO: Print out how many primtives does pixel map.
+
+			 
 			 // COLOR INTERPOLATION
 
 			 // Interpolate the colors

@@ -88,18 +88,16 @@ class NeTxParams(ParamGroup):
         self.texture_limit = 1
         self.num_levels = 16
         self.minres = 16
-        self.maxres = 1024
+        self.maxres = 512
         self.mlp_hidden_dim = 64
         self.mlp_output_dim = 48
         self.mlp_input_bias = 0.0
         self.num_layers = 2
-        self.texture_query_mode = "sparse_separable"
+        self.texture_query_mode = "dense"
         self.local_basis_count = 4
         self.residual_sh_degree = 1
-        self.cap_max_init = 200000
-        self.cap_max_final = 400000
         super().__init__(parser, "Nexel Parameters", sentinel)
-        
+
 class PipelineParams(ParamGroup):
     def __init__(self, parser):
         self.convert_SHs_python = False
