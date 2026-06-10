@@ -46,6 +46,7 @@ std::tuple<int, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torc
         const int degree,
         const torch::Tensor& campos,
         const int texture_limit,
+        const int texture_candidate_mode,
         const bool prefiltered, 
         const uint32_t render_flag_int,
         const bool debug);

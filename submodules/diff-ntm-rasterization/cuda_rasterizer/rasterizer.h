@@ -70,6 +70,7 @@ namespace CudaRasterizer
             float *out_texture_barys,
             int *radii,
             const int texture_limit,
+            const int texture_candidate_mode,
             const FORWARD::RenderFlags render_flag,
             int *was_rendered,
             bool debug);

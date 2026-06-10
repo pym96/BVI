@@ -109,6 +109,7 @@ class PipelineParams(ParamGroup):
         self.no_texture_clamp = False
         self.no_texture_antialiasing = False
         self.texture_upsample_cap = 0
+        self.texture_candidate_mode = "max_alpha_transmittance"
         self.bool_settings = 0
         self.override_settings = -1        
         

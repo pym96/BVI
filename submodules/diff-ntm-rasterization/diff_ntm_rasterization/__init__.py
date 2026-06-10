@@ -83,6 +83,7 @@ class _RasterizeTriangles(torch.autograd.Function):
             raster_settings.sh_degree,
             raster_settings.campos.contiguous(),
             raster_settings.texture_limit,
+            raster_settings.texture_candidate_mode,
             raster_settings.prefiltered,
             raster_settings.render_flag,
             raster_settings.debug
@@ -218,6 +219,11 @@ class RenderFlags:
     VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture
     VisualizeTextureOnly    = VisualizeTexture
 
+class TextureCandidateModes:
+    MaxAlphaTransmittance = 0
+    MaxAlpha = 1
+    NearestDepth = 2
+
 # NamedTuple: const / constexpr in C++. A safety guard for hyper parameter
 class NTMeshRasterizationSettings(NamedTuple):
     image_height: int
@@ -234,6 +240,7 @@ class NTMeshRasterizationSettings(NamedTuple):
     campos : torch.Tensor
     grid_threshold_factor : float
     texture_limit : int
+    texture_candidate_mode: int
     texture_query_mode: int
     local_basis_count: int
     residual_sh_degree: int

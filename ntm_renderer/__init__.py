@@ -20,7 +20,12 @@
 
 import torch
 import math
-from diff_ntm_rasterization import NTMeshRasterizationSettings, NTMeshRasterizer, RenderFlags
+from diff_ntm_rasterization import (
+    NTMeshRasterizationSettings,
+    NTMeshRasterizer,
+    RenderFlags,
+    TextureCandidateModes,
+)
 from scene.ntmesh_model import NTMeshModel
 from utils.sh_utils import eval_sh
 from utils.point_utils import depth_to_normal
@@ -104,6 +109,19 @@ def compute_image_2d_pytorch_exact(vertices, projmatrix, W, H):
     return image_2D_pytorch
 
 
+def parse_texture_candidate_mode(texture_candidate_mode):
+    if texture_candidate_mode == "max_alpha_transmittance":
+        return TextureCandidateModes.MaxAlphaTransmittance
+    if texture_candidate_mode == "max_alpha":
+        return TextureCandidateModes.MaxAlpha
+    if texture_candidate_mode == "nearest_depth":
+        return TextureCandidateModes.NearestDepth
+    raise ValueError(
+        "--texture_candidate_mode must be one of: "
+        "max_alpha_transmittance, max_alpha, nearest_depth"
+    )
+
+
 def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, scaling_modifier = 1.0, override_color = None, render_flag = None):
     """
     Render the scene. 
@@ -162,6 +180,9 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
         texture_sh_degree = texture_sh_degree,
         texture_max_coeff = texture_max_coeff,
         texture_limit = effective_texture_limit,
+        texture_candidate_mode = parse_texture_candidate_mode(
+            getattr(pipe, "texture_candidate_mode", "max_alpha_transmittance")
+        ),
         texture_query_mode = pc.texture_query_mode,
         local_basis_count = pc.local_basis_count,
         residual_sh_degree = pc.residual_sh_degree,

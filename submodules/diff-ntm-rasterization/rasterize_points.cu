@@ -69,6 +69,7 @@ namespace triangle_rasterization{
         const int degree,
         const torch::Tensor& campos,
         const int texture_limit,
+        const int texture_candidate_mode,
         const bool prefiltered, 
         const uint32_t render_flag_int,
         const bool debug)
@@ -180,6 +181,7 @@ namespace triangle_rasterization{
                     out_texture_barys_ptr,
                     radii.contiguous().data_ptr<int>(),
                     texture_limit,
+                    texture_candidate_mode,
                     render_flag,
                     was_rendered.contiguous().data_ptr<int>(),
                     debug

@@ -240,6 +240,7 @@ int CudaRasterizer::Rasterizer::forward(
     float *out_texture_barys,
     int *radii,
     const int texture_limit,
+    const int texture_candidate_mode,
 	const FORWARD::RenderFlags render_flag,
     int *was_rendered,
     bool debug)
@@ -398,6 +399,7 @@ int CudaRasterizer::Rasterizer::forward(
 		 out_texture_weights,
 		 out_texutre_depths,	
 		 out_texture_barys,
+		 texture_candidate_mode,
 		 max_blending,
 		 was_rendered), debug)
  

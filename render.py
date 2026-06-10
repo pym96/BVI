@@ -31,7 +31,7 @@ from utils.general_utils import safe_state
 from argparse import ArgumentParser
 from arguments import ModelParams, PipelineParams, NeTxParams, get_combined_args
 from scene.ntmesh_model import NTMeshModel
-from diff_ntm_rasterization import RenderFlags, TextureQueryModes
+from diff_ntm_rasterization import RenderFlags, TextureCandidateModes, TextureQueryModes
 
 RENDER_MODE_MAP = {
     "combined": RenderFlags.VisualizeBaseAndTexture,
@@ -56,6 +56,17 @@ def texture_query_mode_name(texture_query_mode):
     if texture_query_mode == TextureQueryModes.SparseSeparable:
         return "sparse_separable"
     return f"unknown_{texture_query_mode}"
+
+def texture_candidate_mode_name(texture_candidate_mode):
+    if isinstance(texture_candidate_mode, str):
+        return texture_candidate_mode
+    if texture_candidate_mode == TextureCandidateModes.MaxAlphaTransmittance:
+        return "max_alpha_transmittance"
+    if texture_candidate_mode == TextureCandidateModes.MaxAlpha:
+        return "max_alpha"
+    if texture_candidate_mode == TextureCandidateModes.NearestDepth:
+        return "nearest_depth"
+    return f"unknown_{texture_candidate_mode}"
 
 def parse_texture_query_mode(texture_query_mode):
     if texture_query_mode == "dense":
@@ -181,6 +192,7 @@ def render_set(model_path, name, iteration, views, triangles, pipeline, backgrou
             summary_file.write(f"avg_render_ms_per_view={avg_render_ms:.6f}\n")
             summary_file.write(f"fps={fps:.6f}\n")
             summary_file.write(f"texture_query_mode={texture_query_mode_name(getattr(triangles, 'texture_query_mode', -1))}\n")
+            summary_file.write(f"texture_candidate_mode={texture_candidate_mode_name(getattr(pipeline, 'texture_candidate_mode', -1))}\n")
             for key, value in query_totals.items():
                 summary_file.write(f"{key}={value}\n")
                 summary_file.write(f"avg_{key}_per_view={value / len(views):.6f}\n")

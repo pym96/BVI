@@ -111,6 +111,7 @@
 		 float* out_texture_weights,
 		 float* out_texture_depths,
 		 float* out_texture_barys,
+		 const int texture_candidate_mode,
 		 float* max_blending,
 		 int* was_rendered);
  }

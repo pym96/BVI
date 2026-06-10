@@ -414,6 +414,10 @@
 	 tiles_touched[idx] = (rect_max_triangle_test.y - rect_min_triangle_test.y) * (rect_max_triangle_test.x - rect_min_triangle_test.x);
  }
  
+constexpr int CandidateMaxAlphaTransmittance = 0;
+constexpr int CandidateMaxAlpha = 1;
+constexpr int CandidateNearestDepth = 2;
+
  // Main rasterization method. Collaboratively works on one tile per
  // block, each thread treats one pixel. Alternates between fetching 
  // and rasterizing data.
@@ -445,6 +449,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
      float* __restrict__ out_texture_weights,
      float* __restrict__ out_texture_depths,
      float* __restrict__ out_texture_barys,
+	 const int texture_candidate_mode,
      float* __restrict__ max_blending,
      int* __restrict__ was_rendered)
  {
@@ -511,6 +516,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
 	 int texture_id_buffer[TEXTURE_LIMIT_CLAMPED];
 	 float texture_weight_buffer[TEXTURE_LIMIT_CLAMPED];
 	 float texture_depth_buffer[TEXTURE_LIMIT_CLAMPED];
+	 float texture_score_buffer[TEXTURE_LIMIT_CLAMPED];
 	 float texture_bary_b0_buffer[TEXTURE_LIMIT_CLAMPED];
      float texture_bary_b1_buffer[TEXTURE_LIMIT_CLAMPED];
 	 int texture_ptr = 0;
@@ -520,9 +526,10 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
 	 	texture_id_buffer[k] = -1;
 	 	texture_weight_buffer[k] = 0.f;
 	 	texture_depth_buffer[k] = 0.f;
+		texture_score_buffer[k] = -INFINITY;
 		texture_bary_b0_buffer[k] = 0.f;
 		texture_bary_b1_buffer[k] = 0.f;
-	 }
+	}
  
 	 // Iterate over batches until all done or range is complete
 	 for (int i = 0; i < rounds; i++, toDo -= BLOCK_SIZE)
@@ -645,6 +652,13 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
                 float current_depth = wA * vertex_depth[vertex_idx0] + 
                                       wB * vertex_depth[vertex_idx1] + 
                                       wC * vertex_depth[vertex_idx2];
+				float texture_selection_score = blending_weight;
+				if (texture_candidate_mode == CandidateMaxAlpha) {
+					texture_selection_score = alpha;
+				}
+				else if (texture_candidate_mode == CandidateNearestDepth) {
+					texture_selection_score = -current_depth;
+				}
 
 			 bool inserted = false;
                 #pragma unroll
@@ -653,6 +667,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
                         texture_id_buffer[ki] = j_id;
                         texture_weight_buffer[ki] = blending_weight;
                         texture_depth_buffer[ki] = current_depth;
+                        texture_score_buffer[ki] = texture_selection_score;
                         texture_bary_b0_buffer[ki] = wA;
                         texture_bary_b1_buffer[ki] = wB;
                         inserted = true;
@@ -661,13 +676,13 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
                 }
 
 			if (!inserted) {
-                    float smallest_weight = blending_weight;
+                    float smallest_score = texture_selection_score;
                     int smallest_idx = -1;
                     
                     #pragma unroll
                     for (int ki = 0; ki < TEXTURE_LIMIT; ki++) {
-                        if (texture_weight_buffer[ki] < smallest_weight) {
-                            smallest_weight = texture_weight_buffer[ki];
+                        if (texture_score_buffer[ki] < smallest_score) {
+                            smallest_score = texture_score_buffer[ki];
                             smallest_idx = ki;
                         }
                     }
@@ -679,6 +694,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
                                 texture_id_buffer[ki] = texture_id_buffer[ki+1];
                                 texture_weight_buffer[ki] = texture_weight_buffer[ki+1];
                                 texture_depth_buffer[ki] = texture_depth_buffer[ki+1];
+                                texture_score_buffer[ki] = texture_score_buffer[ki+1];
                                 texture_bary_b0_buffer[ki] = texture_bary_b0_buffer[ki+1];
                                 texture_bary_b1_buffer[ki] = texture_bary_b1_buffer[ki+1];
                             }
@@ -686,6 +702,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
                         texture_id_buffer[TEXTURE_LIMIT-1] = j_id;
                         texture_weight_buffer[TEXTURE_LIMIT-1] = blending_weight;
                         texture_depth_buffer[TEXTURE_LIMIT-1] = current_depth;
+                        texture_score_buffer[TEXTURE_LIMIT-1] = texture_selection_score;
                         texture_bary_b0_buffer[TEXTURE_LIMIT-1] = wA;
                         texture_bary_b1_buffer[TEXTURE_LIMIT-1] = wB;
                     }
@@ -800,6 +817,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
 		 float* out_texture_weights,
 		 float* out_texture_depths,
 		 float* out_texture_barys,
+		 const int texture_candidate_mode,
 		 float* max_blending,
 		 int* was_rendered)
  {
@@ -830,6 +848,7 @@ template <uint32_t CHANNELS, uint32_t TEXTURE_LIMIT>
 		 out_texture_weights,											\
 		 out_texture_depths,											\
 		 out_texture_barys,												\
+		 texture_candidate_mode,											\
 		 max_blending,													\
 		 was_rendered													\
 		 );
