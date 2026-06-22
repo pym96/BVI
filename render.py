@@ -23,6 +23,7 @@
 import torch
 from scene import Scene
 import os
+import sys
 from tqdm import tqdm
 from os import makedirs
 from ntm_renderer import render
@@ -76,6 +77,16 @@ def parse_texture_query_mode(texture_query_mode):
     if texture_query_mode == "sparse_separable":
         return TextureQueryModes.SparseSeparable
     raise ValueError("--render_texture_query_mode_override must be one of: checkpoint, dense, centroid, sparse_separable")
+
+def cli_option_was_provided(option_name: str) -> bool:
+    return any(arg == option_name or arg.startswith(f"{option_name}=") for arg in sys.argv[1:])
+
+def resolve_render_texture_query_mode_override(args):
+    if args.render_texture_query_mode_override != "checkpoint":
+        return args.render_texture_query_mode_override
+    if cli_option_was_provided("--texture_query_mode"):
+        return args.texture_query_mode
+    return "checkpoint"
 
 def estimate_query_summary(render_pkg, triangles):
     texture_ids = render_pkg.get("texture_ids", None)
@@ -270,7 +281,10 @@ if __name__ == "__main__":
                         help="Render mode: 'combined', 'residual_only', or 'base_only'.")
     parser.add_argument("--render_texture_query_mode_override", type=str, default="checkpoint",
                         choices=["checkpoint", "dense", "centroid", "sparse_separable"],
-                        help="Render-only texture query mode override. Default keeps the checkpoint mode.")
+                        help=(
+                            "Render-only texture query mode override. Default keeps the checkpoint mode, "
+                            "unless --texture_query_mode is explicitly provided on the render.py CLI."
+                        ))
     args = get_combined_args(parser)
     print("Rendering " + args.model_path)
 
@@ -285,5 +299,5 @@ if __name__ == "__main__":
         args.skip_train,
         args.skip_test,
         args.render_mode,
-        args.render_texture_query_mode_override,
+        resolve_render_texture_query_mode_override(args),
     )

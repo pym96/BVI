@@ -36,11 +36,35 @@ INDEX=0
 ARGC=${#ARGS[@]}
 while [ "${INDEX}" -lt "${ARGC}" ]; do
   ARG="${ARGS[${INDEX}]}"
-  if [ "${ARG}" = "--indoor" ]; then
-    TRAIN_ONLY_ARGS+=("${ARG}")
-    INDEX=$((INDEX + 1))
-    continue
-  fi
+  case "${ARG}" in
+    --indoor)
+      TRAIN_ONLY_ARGS+=("${ARG}")
+      INDEX=$((INDEX + 1))
+      continue
+      ;;
+    --texture_loss_target)
+      TRAIN_ONLY_ARGS+=("${ARG}")
+      NEXT_INDEX=$((INDEX + 1))
+      if [ "${NEXT_INDEX}" -ge "${ARGC}" ] || [[ "${ARGS[${NEXT_INDEX}]}" =~ ^-- ]]; then
+        echo "ERROR: --texture_loss_target requires a value: auto, gt, residual, image_only, or none" >&2
+        exit 1
+      fi
+      TRAIN_ONLY_ARGS+=("${ARGS[${NEXT_INDEX}]}")
+      INDEX=$((INDEX + 2))
+      continue
+      ;;
+    --image_loss_weight|--lambda_texture)
+      TRAIN_ONLY_ARGS+=("${ARG}")
+      NEXT_INDEX=$((INDEX + 1))
+      if [ "${NEXT_INDEX}" -ge "${ARGC}" ] || [[ "${ARGS[${NEXT_INDEX}]}" =~ ^-- ]]; then
+        echo "ERROR: ${ARG} requires a numeric value" >&2
+        exit 1
+      fi
+      TRAIN_ONLY_ARGS+=("${ARGS[${NEXT_INDEX}]}")
+      INDEX=$((INDEX + 2))
+      continue
+      ;;
+  esac
 
   COMMON_ARGS+=("${ARG}")
   NEXT_INDEX=$((INDEX + 1))

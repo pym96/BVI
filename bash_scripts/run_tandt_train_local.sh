@@ -21,7 +21,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 cd "${REPO_ROOT}"
 
-for scene in train truck; do
+SCENES=(truck Caterpillar Barn Ignatius Meetingroom train)
+
+for scene in "${SCENES[@]}"; do
   if [ -d "${DATASET_ROOT}/${scene}" ]; then
     bash bash_scripts/local_train_scene.sh "${RUN_NAME}" "${scene}" "${DATASET_ROOT}/${scene}" "$@"
   else
