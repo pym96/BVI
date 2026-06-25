@@ -42,7 +42,7 @@ def readImages(renders_dir, gt_dir):
         image_names.append(fname)
     return renders, gts, image_names
 
-def evaluate(model_paths):
+def evaluate(model_paths, method_filter=None, results_name="results.json", per_view_name="per_view.json"):
 
     full_dict = {}
     per_view_dict = {}
@@ -60,7 +60,10 @@ def evaluate(model_paths):
 
             test_dir = Path(scene_dir) / "test"
 
-            for method in os.listdir(test_dir):
+            method_filter = set(method_filter or [])
+            for method in sorted(os.listdir(test_dir)):
+                if method_filter and method not in method_filter:
+                    continue
                 print("Method:", method)
 
                 full_dict[scene_dir][method] = {}
@@ -94,9 +97,9 @@ def evaluate(model_paths):
                                                             "PSNR": {name: psnr for psnr, name in zip(torch.tensor(psnrs).tolist(), image_names)},
                                                             "LPIPS": {name: lp for lp, name in zip(torch.tensor(lpipss).tolist(), image_names)}})
 
-            with open(scene_dir + "/results.json", 'w') as fp:
+            with open(scene_dir + "/" + results_name, 'w') as fp:
                 json.dump(full_dict[scene_dir], fp, indent=True)
-            with open(scene_dir + "/per_view.json", 'w') as fp:
+            with open(scene_dir + "/" + per_view_name, 'w') as fp:
                 json.dump(per_view_dict[scene_dir], fp, indent=True)
         except Exception as e:
             import traceback
@@ -104,11 +107,18 @@ def evaluate(model_paths):
             print("Unable to compute metrics for model", scene_dir)
 
 if __name__ == "__main__":
-    device = torch.device("cuda:0")
-    torch.cuda.set_device(device)
-
     # Set up command line argument parser
     parser = ArgumentParser(description="Training script parameters")
     parser.add_argument('--model_paths', '-m', required=True, nargs="+", type=str, default=[])
+    parser.add_argument(
+        "--method_filter",
+        nargs="+",
+        default=None,
+        help="Optional exact method folder names to evaluate, e.g. ours_30000_base_only_r2.",
+    )
+    parser.add_argument("--results_name", default="results.json", type=str)
+    parser.add_argument("--per_view_name", default="per_view.json", type=str)
     args = parser.parse_args()
-    evaluate(args.model_paths)
+    device = torch.device("cuda:0")
+    torch.cuda.set_device(device)
+    evaluate(args.model_paths, args.method_filter, args.results_name, args.per_view_name)

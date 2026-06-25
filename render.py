@@ -151,8 +151,11 @@ def estimate_query_summary(render_pkg, triangles):
         "query_input_bytes_fp32": executed_query_count * 3 * 4,
     }
 
-def render_set(model_path, name, iteration, views, triangles, pipeline, background, render_flag):
-    method_path = os.path.join(model_path, name, "ours_{}".format(iteration))
+def render_set(model_path, name, iteration, views, triangles, pipeline, background, render_flag, render_mode, render_tag=""):
+    method_name = "ours_{}".format(iteration)
+    if render_tag:
+        method_name = f"{method_name}_{render_tag}"
+    method_path = os.path.join(model_path, name, method_name)
     render_path = os.path.join(method_path, "renders")
     gts_path = os.path.join(method_path, "gt")
 
@@ -202,6 +205,10 @@ def render_set(model_path, name, iteration, views, triangles, pipeline, backgrou
             summary_file.write(f"total_render_ms={total_render_ms:.6f}\n")
             summary_file.write(f"avg_render_ms_per_view={avg_render_ms:.6f}\n")
             summary_file.write(f"fps={fps:.6f}\n")
+            summary_file.write(f"render_mode={render_mode}\n")
+            summary_file.write(f"render_tag={render_tag}\n")
+            summary_file.write(f"render_upsample_cap={getattr(pipeline, 'render_upsample_cap', 0)}\n")
+            summary_file.write(f"texture_upsample_cap={getattr(pipeline, 'texture_upsample_cap', 0)}\n")
             summary_file.write(f"texture_query_mode={texture_query_mode_name(getattr(triangles, 'texture_query_mode', -1))}\n")
             summary_file.write(f"texture_candidate_mode={texture_candidate_mode_name(getattr(pipeline, 'texture_candidate_mode', -1))}\n")
             for key, value in query_totals.items():
@@ -228,6 +235,7 @@ def render_sets(
     skip_test : bool,
     render_mode : str,
     render_texture_query_mode_override : str,
+    render_tag : str,
 ):
     with torch.no_grad():
         render_mode = normalize_render_mode(render_mode)
@@ -261,10 +269,10 @@ def render_sets(
             print("Base-only structural decoupling active during rendering.")
 
         if not skip_train:
-             render_set(dataset.model_path, "train", scene.loaded_iter, scene.getTrainCameras(), triangles, pipeline, background, render_flag)
+             render_set(dataset.model_path, "train", scene.loaded_iter, scene.getTrainCameras(), triangles, pipeline, background, render_flag, render_mode, render_tag)
 
         if not skip_test:
-             render_set(dataset.model_path, "test", scene.loaded_iter, scene.getTestCameras(), triangles, pipeline, background, render_flag)
+             render_set(dataset.model_path, "test", scene.loaded_iter, scene.getTestCameras(), triangles, pipeline, background, render_flag, render_mode, render_tag)
 
 if __name__ == "__main__":
     # Set up command line argument parser
@@ -285,6 +293,12 @@ if __name__ == "__main__":
                             "Render-only texture query mode override. Default keeps the checkpoint mode, "
                             "unless --texture_query_mode is explicitly provided on the render.py CLI."
                         ))
+    parser.add_argument(
+        "--render_tag",
+        type=str,
+        default="",
+        help="Optional suffix appended to the output method folder, e.g. ours_30000_base_only_r2.",
+    )
     args = get_combined_args(parser)
     print("Rendering " + args.model_path)
 
@@ -300,4 +314,5 @@ if __name__ == "__main__":
         args.skip_test,
         args.render_mode,
         resolve_render_texture_query_mode_override(args),
+        args.render_tag,
     )
