@@ -50,7 +50,7 @@ std::function<char*(size_t N)> resizeFunctional(torch::Tensor& t) {
 
 namespace triangle_rasterization{
 
-    std::tuple<int, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor>
+    std::tuple<int, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor, torch::Tensor>
     RasterizeTrianglesCUDA(
         const torch::Tensor& background,
         const torch::Tensor& vertices,
@@ -69,6 +69,7 @@ namespace triangle_rasterization{
         const int degree,
         const torch::Tensor& campos,
         const int texture_limit,
+        const int texture_candidate_mode,
         const bool prefiltered, 
         const uint32_t render_flag_int,
         const bool debug)
@@ -105,14 +106,19 @@ namespace triangle_rasterization{
             torch::Tensor out_texture_ids = torch::full({texture_limit, H, W}, -1, int_opts);
             torch::Tensor out_texture_weights = torch::full({texture_limit, H, W}, 0.0, float_opts);
             torch::Tensor out_texture_depths = torch::full({texture_limit, H, W}, 0.0, float_opts);
+            torch::Tensor out_texture_barys = torch::full({texture_limit, H, W, 2}, 0.0, float_opts);
 
             int* out_texture_ids_ptr = nullptr;
             float* out_texture_weights_ptr = nullptr;
             float* out_texture_depths_ptr = nullptr;
+            float* out_texture_barys_ptr = nullptr;
 
-            out_texture_ids_ptr = out_texture_ids.contiguous().data_ptr<int>();
-            out_texture_weights_ptr = out_texture_weights.contiguous().data_ptr<float>();
-            out_texture_depths_ptr = out_texture_depths.contiguous().data_ptr<float>();
+            if (texture_limit > 0) {
+                out_texture_ids_ptr = out_texture_ids.contiguous().data_ptr<int>();
+                out_texture_weights_ptr = out_texture_weights.contiguous().data_ptr<float>();
+                out_texture_depths_ptr = out_texture_depths.contiguous().data_ptr<float>();
+                out_texture_barys_ptr = out_texture_barys.contiguous().data_ptr<float>();
+            }
 
             float* colors_precomp_ptr = nullptr;
             float* sh_ptr = nullptr;
@@ -172,15 +178,17 @@ namespace triangle_rasterization{
                     out_texture_ids_ptr,
                     out_texture_weights_ptr,
                     out_texture_depths_ptr,
+                    out_texture_barys_ptr,
                     radii.contiguous().data_ptr<int>(),
                     texture_limit,
+                    texture_candidate_mode,
                     render_flag,
                     was_rendered.contiguous().data_ptr<int>(),
                     debug
                 );
             }
             return std::make_tuple(rendered, out_color, out_others, radii, was_rendered,
-                                   out_texture_ids, out_texture_weights,out_texture_depths,
+                                   out_texture_ids, out_texture_weights,out_texture_depths, out_texture_barys,
                                    geomBuffer, binningBuffer,imgBuffer, 
                                    scaling, max_blending);                
     }

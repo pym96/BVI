@@ -30,7 +30,24 @@ import math
 from simple_knn._C import distCUDA2
 import math
 import rdel
-from diff_ntm_rasterization import NTMeshHashGridSettings, NTMeshMLPSettings, NTMeshRasterizationSettings, NTMeshField
+from diff_ntm_rasterization import NTMeshHashGridSettings, NTMeshMLPSettings, NTMeshRasterizationSettings, NTMeshField, TextureQueryModes
+import tinycudann as tcnn
+
+
+def init_tcnn_mlp_weights(mlp_settings, seed=1337):
+    network_config = {
+        "otype": "FullyFusedMLP",
+        "activation": "ReLU",
+        "output_activation": "None",
+        "n_neurons": mlp_settings.hidden_dim,
+        "n_hidden_layers": mlp_settings.num_layers,
+    }
+    native_tcnn_module = tcnn.modules._C.create_network(
+        mlp_settings.input_dim,
+        mlp_settings.output_dim,
+        network_config,
+    )
+    return native_tcnn_module.initial_params(seed).to(device="cuda", dtype=torch.float32)
 
 
 def random_rotation_matrices(num_matrices, device='cpu'):
@@ -169,6 +186,15 @@ class NTMeshModel:
         self.active_texture_sh_degree = 0
         self.texture_limit = next_settings.texture_limit if enable_neural_texture else 0
         self.neural_texture_enabled = enable_neural_texture
+        texture_query_mode = getattr(next_settings, "texture_query_mode", "dense")
+        if texture_query_mode == "dense":
+            self.texture_query_mode = TextureQueryModes.Dense
+        elif texture_query_mode == "centroid":
+            self.texture_query_mode = TextureQueryModes.Centroid
+        elif texture_query_mode == "sparse_anchor":
+            self.texture_query_mode = TextureQueryModes.SparseAnchor
+        else:
+            raise ValueError("--texture_query_mode must be one of: dense, centroid, sparse_anchor")
         
         self.optimizer = None
         
@@ -206,21 +232,9 @@ class NTMeshModel:
             activation_mode=1, # ReLU activation
             output_activation_mode=0, # No activation
         )
-        num_weights = self.mlp_settings.input_dim * self.mlp_settings.hidden_dim +\
-                    (self.mlp_settings.num_layers - 1) * self.mlp_settings.hidden_dim * self.mlp_settings.hidden_dim +\
-                    self.mlp_settings.hidden_dim * self.mlp_settings.output_dim
         num_biases = self.mlp_settings.num_layers * self.mlp_settings.hidden_dim + self.mlp_settings.output_dim
-        weight_factor = 1.0
         bias_factor = 0.0
-        weights_init = [
-            weight_factor * (torch.rand(self.mlp_settings.input_dim * self.mlp_settings.hidden_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.input_dim),
-        ] + [
-            weight_factor * (torch.rand(self.mlp_settings.hidden_dim * self.mlp_settings.hidden_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.hidden_dim) \
-            for i in range(self.mlp_settings.num_layers - 1)
-        ] + [
-            weight_factor * (torch.rand(self.mlp_settings.hidden_dim * self.mlp_settings.output_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.hidden_dim),
-        ]
-        weights_init = torch.cat(weights_init, dim=0).to(device="cuda")
+        weights_init = init_tcnn_mlp_weights(self.mlp_settings)
         # Note that the biases aren't actually used in the NVIDIA Instant-NGP implementation
         biases_init = [
             bias_factor * (torch.rand(self.mlp_settings.hidden_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.input_dim),
@@ -231,7 +245,6 @@ class NTMeshModel:
             bias_factor * (torch.rand(self.mlp_settings.output_dim,) * 2 - 1) / math.sqrt(self.mlp_settings.hidden_dim),
         ]
         biases_init = torch.cat(biases_init, dim=0).to(device="cuda")
-        assert weights_init.shape[0] == num_weights
         assert biases_init.shape[0] == num_biases
         if self.neural_texture_enabled:
             self.weights = nn.Parameter(weights_init)
@@ -239,7 +252,7 @@ class NTMeshModel:
         else:
             self.weights = torch.empty(0, device="cuda")
             self.biases = torch.empty(0, device="cuda")
-        
+
         self.setup_functions()
         
     @property 
@@ -297,7 +310,7 @@ class NTMeshModel:
     def oneupTextureSHdegree(self):
             if self.neural_texture_enabled and self.active_texture_sh_degree < self.max_texture_sh_degree:
                 self.active_texture_sh_degree += 1
-          
+
     def update_learning_rate(self, iteration):
         ''' Learning rate scheduling per step '''
         for param_group in self.optimizer.param_groups:
@@ -350,7 +363,7 @@ class NTMeshModel:
             self.mlp_scheduler_args = get_expon_lr_func(lr_init=training_args.lr_mlp_init,
                                                         lr_final=training_args.lr_mlp_final,
                                                         lr_delay_mult=training_args.lr_mlp_delay_mult,
-                                                        max_steps=training_args.lr_mlp_max_steps)        
+                                                        max_steps=training_args.lr_mlp_max_steps)
             
     def create_from_pcd(self, pcd : BasicPointCloud, opacity : float, set_sigma : float):
 
@@ -442,6 +455,7 @@ class NTMeshModel:
         
         # Neural Texture params
         point_cloud_state_dict["neural_texture_enabled"] = self.neural_texture_enabled
+        point_cloud_state_dict["texture_query_mode"] = self.texture_query_mode
         if self.neural_texture_enabled:
             point_cloud_state_dict["grid"] = self.grid
             point_cloud_state_dict["weights"] = self.weights
@@ -467,6 +481,9 @@ class NTMeshModel:
         # Neural Texture params
         state_neural_texture_enabled = state.get("neural_texture_enabled", "grid" in state)
         self.neural_texture_enabled = bool(self.neural_texture_enabled and state_neural_texture_enabled)
+        self.texture_query_mode = state.get("texture_query_mode", self.texture_query_mode)
+        if self.texture_query_mode not in (TextureQueryModes.Dense, TextureQueryModes.Centroid, TextureQueryModes.SparseAnchor):
+            raise ValueError("Unsupported checkpoint texture_query_mode for this clean build.")
         if self.neural_texture_enabled and "grid" in state:
             self.grid            = state["grid"].to(device).to(torch.float32).detach().clone().requires_grad_(True)
             self.weights         = state["weights"].to(device).to(torch.float32).detach().clone().requires_grad_(True)
@@ -490,6 +507,7 @@ class NTMeshModel:
             self.weights,
             self.biases,
             self.active_texture_sh_degree,
+            self.texture_query_mode,
             self.optimizer.state_dict(),
         )
     
@@ -502,9 +520,10 @@ class NTMeshModel:
              self.grid,
              self.weights,
              self.biases,
-             self.active_texture_sh_degree,
+             _active_texture_sh_degree,
              opt_dict) = model_args
-        else:
+            self.active_texture_sh_degree = _active_texture_sh_degree
+        elif len(model_args) == 9:
             (neural_texture_enabled,
              self.active_sh_degree, 
              self._features_dc, 
@@ -512,8 +531,39 @@ class NTMeshModel:
              self.grid,
              self.weights,
              self.biases,
-             self.active_texture_sh_degree,
+             _active_texture_sh_degree,
              opt_dict) = model_args
+            self.active_texture_sh_degree = _active_texture_sh_degree
+        elif len(model_args) == 12:
+            (neural_texture_enabled,
+             self.active_sh_degree,
+             self._features_dc,
+             self._features_rest,
+             self.grid,
+             self.weights,
+             self.biases,
+             self.active_texture_sh_degree,
+             self.texture_query_mode,
+             _legacy_unused_0,
+             _legacy_unused_1,
+             opt_dict) = model_args
+            if self.texture_query_mode not in (TextureQueryModes.Dense, TextureQueryModes.Centroid, TextureQueryModes.SparseAnchor):
+                raise ValueError("Unsupported checkpoint texture_query_mode for this clean build.")
+        elif len(model_args) == 10:
+            (neural_texture_enabled,
+             self.active_sh_degree,
+             self._features_dc,
+             self._features_rest,
+             self.grid,
+             self.weights,
+             self.biases,
+             self.active_texture_sh_degree,
+             self.texture_query_mode,
+             opt_dict) = model_args
+            if self.texture_query_mode not in (TextureQueryModes.Dense, TextureQueryModes.Centroid, TextureQueryModes.SparseAnchor):
+                raise ValueError("Unsupported checkpoint texture_query_mode for this clean build.")
+        else:
+            raise ValueError(f"Unsupported checkpoint tuple length: {len(model_args)}")
         self.neural_texture_enabled = bool(self.neural_texture_enabled and neural_texture_enabled)
         if not self.neural_texture_enabled:
             device = self._features_dc.device

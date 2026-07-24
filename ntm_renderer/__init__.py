@@ -20,7 +20,12 @@
 
 import torch
 import math
-from diff_ntm_rasterization import NTMeshRasterizationSettings, NTMeshRasterizer, RenderFlags
+from diff_ntm_rasterization import (
+    NTMeshRasterizationSettings,
+    NTMeshRasterizer,
+    RenderFlags,
+    TextureCandidateModes,
+)
 from scene.ntmesh_model import NTMeshModel
 from utils.sh_utils import eval_sh
 from utils.point_utils import depth_to_normal
@@ -104,7 +109,29 @@ def compute_image_2d_pytorch_exact(vertices, projmatrix, W, H):
     return image_2D_pytorch
 
 
-def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, scaling_modifier = 1.0, override_color = None, render_flag = None):
+def parse_texture_candidate_mode(texture_candidate_mode):
+    if texture_candidate_mode == "max_alpha_transmittance":
+        return TextureCandidateModes.MaxAlphaTransmittance
+    if texture_candidate_mode == "max_alpha":
+        return TextureCandidateModes.MaxAlpha
+    if texture_candidate_mode == "nearest_depth":
+        return TextureCandidateModes.NearestDepth
+    raise ValueError(
+        "--texture_candidate_mode must be one of: "
+        "max_alpha_transmittance, max_alpha, nearest_depth"
+    )
+
+
+def render(
+    viewpoint_camera,
+    pc: NTMeshModel,
+    pipe,
+    bg_color: torch.Tensor,
+    scaling_modifier=1.0,
+    override_color=None,
+    render_flag=None,
+    render_aux=True,
+):
     """
     Render the scene. 
     Background tensor (bg_color) must be on GPU!
@@ -112,8 +139,11 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     Args:
         render_flag: RenderFlags value to control output composition.
                      None defaults to RenderFlags.VisualizeBaseAndTexture.
-                     Use RenderFlags.VisualizeTextureOnly for residual-only visualization.
                      Use RenderFlags.VisualizeBase for base-only ablation.
+        render_aux: When False, return the rendered image and lightweight
+                    texture-selection metadata only. This is used by render.py
+                    FPS measurement to avoid timing training-only diagnostics
+                    such as normals, depths, and vertex projections.
     """
     triangles_indices = pc.get_triangle_indices  # the idx of the 3 vertices of each triangl
     vertices = pc.get_vertices # contains all the vertices of the triangles
@@ -132,20 +162,19 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     resolved_flag = render_flag if render_flag is not None else RenderFlags.VisualizeBaseAndTexture
     show_base = (resolved_flag & RenderFlags.VisualizeBase) != 0
     show_texture = (resolved_flag & RenderFlags.VisualizeTexture) != 0
+    if not show_base:
+        raise ValueError("Render flags must include the base path.")
     neural_texture_enabled = getattr(pc, "neural_texture_enabled", True)
     effective_texture_limit = pc.texture_limit if (show_texture and neural_texture_enabled) else 0
 
-    upsample = pc.scaling
-    render_upsample_cap = getattr(pipe, "render_upsample_cap", 0)
-    if render_upsample_cap > 0:
-        upsample = min(upsample, render_upsample_cap)
-    texture_upsample_cap = getattr(pipe, "texture_upsample_cap", 0)
-    if show_texture and texture_upsample_cap > 0:
-        upsample = min(upsample, texture_upsample_cap)
+    render_scale = getattr(pipe, "render_scale", 0)
+    if render_scale < 0:
+        raise ValueError("--render_scale must be non-negative; use 0 to follow the model scale.")
+    upsample = render_scale if render_scale > 0 else pc.scaling
 
     H = upsample * H_init
     W = upsample * W_init
-    
+
     texture_max_coeff = (pc.max_texture_app_degree + 1)**2
     texture_sh_degree = pc.active_texture_sh_degree if neural_texture_enabled else 0
     
@@ -162,6 +191,10 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
         texture_sh_degree = texture_sh_degree,
         texture_max_coeff = texture_max_coeff,
         texture_limit = effective_texture_limit,
+        texture_candidate_mode = parse_texture_candidate_mode(
+            getattr(pipe, "texture_candidate_mode", "max_alpha_transmittance")
+        ),
+        texture_query_mode = pc.texture_query_mode,
         grid_threshold_factor = pipe.grid_threshold_factor,
         campos = viewpoint_camera.camera_center,
         prefiltered = False,
@@ -180,11 +213,7 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     shs = None
     colors_precomp = None
     if override_color is None:
-        if not show_base:
-            # Texture-only: pass zero precomp colors, detached from SH compute graph
-            num_vertices = vertices.shape[0]
-            colors_precomp = torch.zeros((num_vertices, 3), device="cuda")
-        elif pipe.convert_SHs_python:
+        if pipe.convert_SHs_python:
             shs_view = pc.get_features.transpose(1, 2).view(-1, 3, (pc.max_sh_degree+1)**2)
             dir_pp = (pc.get_xyz - viewpoint_camera.camera_center.repeat(pc.get_features.shape[0], 1))
             dir_pp_normalized = dir_pp/dir_pp.norm(dim=1, keepdim=True)
@@ -223,19 +252,27 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
     img_ds_area = F.interpolate(img_hr, size=(H_init, W_init), mode="area")  # [1, 3, H0, W0]
     rendered_image_small = img_ds_area.squeeze(0)
 
+    texture_ids = extra_info["texture_ids"]
+    texture_weights = extra_info["texture_weights"]
+    texture_depths = extra_info["texture_depths"]
+    texture_barys = extra_info["texture_barys"]
+
+    if not render_aux:
+        return {
+            "render": rendered_image_small,
+            "texture_ids": texture_ids,
+            "texture_weights": texture_weights,
+            "texture_depths": texture_depths,
+            "texture_barys": texture_barys,
+            "out_no_texture": extra_info["out_no_texture"],
+            "out_texture": extra_info["out_texture"],
+        }
+
     V = vertices.shape[0]
     idx = triangles_indices[was_rendered > 0].reshape(-1).long()
     vertex_rendered = torch.zeros(V, device=triangles_indices.device, dtype=was_rendered.dtype)
     vertex_rendered.index_fill_(0, idx, 1)
 
-    vertices_cam = transform_point_4x3(vertices, viewpoint_camera.world_view_transform,)  # (V, 3)
-    vertex_depths_pytorch =vertices_cam[:, 2]  # (V,)
-    image_2D_pytorch = compute_image_2d_pytorch_exact(vertices, viewpoint_camera.full_proj_transform, W_init, H_init)
-
-    texture_ids = extra_info["texture_ids"]
-    texture_weights = extra_info["texture_weights"]
-    texture_depths = extra_info["texture_depths"]
-    
     vertices_cam = transform_point_4x3(vertices, viewpoint_camera.world_view_transform,)  # (V, 3)
     vertex_depths_pytorch =vertices_cam[:, 2]  # (V,)
     image_2D_pytorch = compute_image_2d_pytorch_exact(vertices, viewpoint_camera.full_proj_transform, W_init, H_init)
@@ -254,10 +291,11 @@ def render(viewpoint_camera, pc : NTMeshModel, pipe, bg_color : torch.Tensor, sc
             "texture_ids": texture_ids,
             "texture_weights": texture_weights,
             "texture_depths": texture_depths,
+            "texture_barys": texture_barys,
             "out_no_texture": extra_info["out_no_texture"],
             "out_texture": extra_info["out_texture"],
         }    
-    
+
     # texture_bary_b0  = out_others[7, :, :]       
     # texture_bary_b1  = out_others[8, :, :]       
     # texture_bary_b2  = 1.0 - texture_bary_b0 - texture_bary_b1

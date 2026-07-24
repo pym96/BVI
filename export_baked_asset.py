@@ -176,13 +176,10 @@ def main():
     residual_sh_pixels = []
     residual_sh_values = []
 
-    max_coeff = (triangles.max_texture_app_degree + 1) ** 2
     field = NTMeshField(0, triangles.hash_grid_settings, triangles.mlp_settings)
     grid = triangles.grid.detach()
     weights = triangles.weights.detach()
     biases = triangles.biases.detach()
-    thresholds = torch.zeros(local_bary_torch.shape[0], device=device)
-    tex_mask = torch.ones(local_bary_torch.shape[0], dtype=torch.bool, device=device)
 
     print(f"Baking {num_faces} faces into a {atlas_size}x{atlas_size} atlas...")
 
@@ -197,12 +194,6 @@ def main():
         tri_verts = triangles.get_vertices[tri]
         tri_feats = base_features[remap[tri]]
 
-        xyz = (
-            local_bary_torch[:, 0:1] * tri_verts[0:1]
-            + local_bary_torch[:, 1:2] * tri_verts[1:2]
-            + local_bary_torch[:, 2:3] * tri_verts[2:3]
-        )
-
         base_coeff = (
             local_bary_torch[:, 0:1, None] * tri_feats[0:1]
             + local_bary_torch[:, 1:2, None] * tri_feats[1:2]
@@ -211,10 +202,15 @@ def main():
         base_dc = base_coeff[:, 0, :]
         base_rgb = torch.clamp(SH_C0 * base_dc + 0.5, 0.0, 1.0)
 
-        mlp_vals = field(tex_mask, xyz, thresholds, grid, weights, biases).to(torch.float32)
-        mlp_vals = torch.clamp(mlp_vals, min=-10.0, max=10.0)
-        residual_coeff = mlp_vals[:, : 3 * max_coeff].reshape(-1, max_coeff, 3)
-        residual_rgb = SH_C0 * residual_coeff[:, 0, :]
+        xyz = (
+            local_bary_torch[:, 0:1] * tri_verts[0:1]
+            + local_bary_torch[:, 1:2] * tri_verts[1:2]
+            + local_bary_torch[:, 2:3] * tri_verts[2:3]
+        ).detach()
+        thresholds = torch.zeros(xyz.shape[0], device=device)
+        masks = torch.ones(xyz.shape[0], dtype=torch.bool, device=device)
+        mlp_vals = field(masks, xyz, thresholds, grid, weights, biases).to(torch.float32)
+        residual_rgb = SH_C0 * mlp_vals[:, :3]
         combined_rgb = torch.clamp(base_rgb + residual_rgb, 0.0, 1.0)
 
         px = local_pixels[:, 0].astype(np.int32) + x0
@@ -228,7 +224,7 @@ def main():
         if args.save_residual_sh_npz:
             pixel_rc = np.stack([py, px], axis=1)
             residual_sh_pixels.append(pixel_rc)
-            residual_sh_values.append(residual_coeff.detach().cpu().to(torch.float16).numpy())
+            residual_sh_values.append(residual_rgb.detach().cpu().to(torch.float16).numpy())
 
         uv0 = np.array([(x0 + args.padding) / atlas_size, 1.0 - (y0 + args.padding) / atlas_size], dtype=np.float32)
         uv1 = np.array([(x0 + args.tile_size - args.padding) / atlas_size, 1.0 - (y0 + args.padding) / atlas_size], dtype=np.float32)
@@ -259,7 +255,6 @@ def main():
             os.path.join(out_dir, "residual_sh_coeffs.npz"),
             pixel_rc=np.concatenate(residual_sh_pixels, axis=0),
             coeffs=np.concatenate(residual_sh_values, axis=0),
-            max_coeff=max_coeff,
         )
 
     export_metadata(
@@ -272,7 +267,8 @@ def main():
             "tile_size": args.tile_size,
             "padding": args.padding,
             "atlas_size": atlas_size,
-            "residual_bake_mode": "diffuse_dc_approximation",
+            "residual_bake_mode": "texture_query_mode",
+            "texture_query_mode": int(triangles.texture_query_mode),
             "residual_image_encoding": "residual_diffuse.png stores residual_rgb + 0.5 for visualization/export convenience",
             "combined_image": "combined_diffuse.png",
         },

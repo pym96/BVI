@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "scenes": [
+    {
+      "name": "truck",
+      "source": "colmap_tandt_db/tandt/truck"
+    },
+    {
+      "name": "train",
+      "source": "colmap_tandt_db/tandt/train"
+    },
+    {
+      "name": "drjohnson",
+      "source": "colmap_tandt_db/db/drjohnson",
+      "train_args": [
+        "--indoor"
+      ]
+    },
+    {
+      "name": "playroom",
+      "source": "colmap_tandt_db/db/playroom",
+      "train_args": [
+        "--indoor"
+      ]
+    },
+    {
+      "name": "bicycle",
+      "source": "360_v2/bicycle"
+    },
+    {
+      "name": "flowers",
+      "source": "360_v2/flowers"
+    },
+    {
+      "name": "garden",
+      "source": "360_v2/garden"
+    },
+    {
+      "name": "stump",
+      "source": "360_v2/stump"
+    },
+    {
+      "name": "treehill",
+      "source": "360_v2/treehill"
+    },
+    {
+      "name": "room",
+      "source": "360_v2/room",
+      "train_args": [
+        "--indoor"
+      ]
+    },
+    {
+      "name": "counter",
+      "source": "360_v2/counter",
+      "train_args": [
+        "--indoor"
+      ]
+    },
+    {
+      "name": "kitchen",
+      "source": "360_v2/kitchen",
+      "train_args": [
+        "--indoor"
+      ]
+    },
+    {
+      "name": "bonsai",
+      "source": "360_v2/bonsai",
+      "train_args": [
+        "--indoor"
+      ]
+    }
+  ]
+}

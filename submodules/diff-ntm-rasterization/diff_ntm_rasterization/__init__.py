@@ -21,10 +21,15 @@
 from typing import Callable, Optional, NamedTuple, Tuple, Any
 import torch.nn as nn
 import torch
-import torch.nn.functional as F
 from .utils import _make_lazy_cuda_func, cpu_deep_copy_tuple
-from .spherical import spherical_harmonics
 from .query_field import NTMeshField
+from .texture_strategies import (
+    TextureQueryModes,
+    texture_mesh_centroid,
+    texture_mesh_dense,
+    texture_mesh_sparse_anchor,
+)
+
 
 def rasterizeTriangles(vertices,triangles_indices,vertex_weights,sigma,sh,colors_precomp,scaling,
                        raster_settings, hash_grid_settings, mlp_settings):
@@ -41,94 +46,6 @@ def rasterizeTriangles(vertices,triangles_indices,vertex_weights,sigma,sh,colors
         hash_grid_settings,
         mlp_settings
     )    
-
-
-def texture_mesh(
-    vertices,
-    triangles_indices,
-    texture_bary_b0,
-    texture_bary_b1,
-    texture_bary_b2,
-
-    grid,
-    weights,
-    biases,
-
-    raster_settings,
-    hash_grid_settings,
-    mlp_settings,
-
-    out_texture_ids,
-    out_texture_weights,
-    out_texture_depths,
-):
-    use_texture_clamp = (raster_settings.render_flag & (1<<14)) != 0
-    H = raster_settings.image_height
-    W = raster_settings.image_width
-    texture_limit = raster_settings.texture_limit
-    device = out_texture_ids.device
-    
-
-    ids = out_texture_ids.reshape(-1).long()
-    weights_flat = out_texture_weights.reshape(-1)
-    
-
-    weight_threshold = 0.1
-    valid_mask = (ids != -1) & (weights_flat > weight_threshold)
-    valid_ids = ids[valid_mask]
-    
-    if valid_ids.numel() == 0:
-        return torch.zeros((3, H, W), dtype=torch.float32, device=device)
-
-    b0 = texture_bary_b0.reshape(-1)[valid_mask].unsqueeze(-1)
-    b1 = texture_bary_b1.reshape(-1)[valid_mask].unsqueeze(-1)
-    b2 = texture_bary_b2.reshape(-1)[valid_mask].unsqueeze(-1)
-
-    valid_triangles = triangles_indices[valid_ids]
-    
-    v0 = vertices[valid_triangles[:, 0]]
-    v1 = vertices[valid_triangles[:, 1]]
-    v2 = vertices[valid_triangles[:, 2]]
-    
-    xyz = (b0 * v0 + b1 * v1 + b2 * v2).detach()
-
-    camera_center = raster_settings.campos
-    dirs = xyz - camera_center.unsqueeze(0)
-    dirs = F.normalize(dirs, dim=-1) # [N_valid, 3]
-
-    field = NTMeshField(raster_settings.render_flag, hash_grid_settings, mlp_settings)
-    
-    thresholds = torch.zeros(xyz.shape[0], device=device)
-    
-    mlp_vals = field(
-        torch.ones_like(valid_ids, dtype=torch.bool), 
-        xyz,
-        thresholds,
-        grid,
-        weights,
-        biases,
-    )
-    mlp_vals = torch.clamp(mlp_vals, min=-10.0, max=10.0)
-
-    max_coeffs = raster_settings.texture_max_coeff
-    sh_vals = mlp_vals[..., :3*max_coeffs].reshape(-1, max_coeffs, 3)
-    
-    final_colors = spherical_harmonics(dirs, sh_vals, raster_settings.texture_sh_degree, max_coeffs)
-    
-    total_pixels = ids.shape[0] # K * H * W
-    all_colors = torch.zeros((total_pixels, 3), dtype=torch.float32, device=device)
-    all_colors[valid_mask] = final_colors
-    all_colors = all_colors.reshape(texture_limit, H, W, 3) # [K, H, W, 3]
-
-    valid_weights = out_texture_weights.reshape(texture_limit, H, W) * (out_texture_ids != -1).float()
-
-    out_texture = torch.sum(all_colors * valid_weights[..., None], dim=0) # [H, W, 3]
-    out_texture = out_texture.permute(2, 0, 1) # [3, H, W]
-
-    if use_texture_clamp:
-         out_texture = torch.clamp(out_texture, 0.0, 1.0)
-         
-    return out_texture
 
 
 class _RasterizeTriangles(torch.autograd.Function):
@@ -166,6 +83,7 @@ class _RasterizeTriangles(torch.autograd.Function):
             raster_settings.sh_degree,
             raster_settings.campos.contiguous(),
             raster_settings.texture_limit,
+            raster_settings.texture_candidate_mode,
             raster_settings.prefiltered,
             raster_settings.render_flag,
             raster_settings.debug
@@ -184,8 +102,8 @@ class _RasterizeTriangles(torch.autograd.Function):
             outputs = _make_lazy_cuda_func("rasterize_triangles")(*args)       
        
         num_rendered, out_color, out_others, radii, was_rendered = outputs[0:5]
-        out_texture_ids, out_texture_weights, out_texture_depths = outputs[5:8]
-        geomBuffer, binningBuffer, imgBuffer, scaling, max_blending = outputs[8:13]    
+        out_texture_ids, out_texture_weights, out_texture_depths, out_texture_barys = outputs[5:9]
+        geomBuffer, binningBuffer, imgBuffer, scaling, max_blending = outputs[9:14]
           
         
         ctx.raster_settings = raster_settings
@@ -212,13 +130,13 @@ class _RasterizeTriangles(torch.autograd.Function):
         )
         
         return (out_color, radii, scaling, out_others, max_blending, 
-                was_rendered, out_texture_ids, out_texture_weights, out_texture_depths)
+                was_rendered, out_texture_ids, out_texture_weights, out_texture_depths, out_texture_barys)
         
         
     @staticmethod
     def backward(ctx, grad_out_color, _grad_radii, _grad_scaling, grad_out_others, 
                  _grad_max_blending, _grad_was_rendered, 
-                 _grad_texture_ids, _grad_texture_weights, _grad_texture_depths):
+                 _grad_texture_ids, _grad_texture_weights, _grad_texture_depths, _grad_texture_barys):
 
         num_rendered = ctx.num_rendered
         raster_settings = ctx.raster_settings
@@ -299,7 +217,11 @@ class RenderFlags:
     VisualizeBase      = 1 << 1
     VisualizeTexture   = 1 << 2
     VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture
-    VisualizeTextureOnly    = VisualizeTexture
+
+class TextureCandidateModes:
+    MaxAlphaTransmittance = 0
+    MaxAlpha = 1
+    NearestDepth = 2
 
 # NamedTuple: const / constexpr in C++. A safety guard for hyper parameter
 class NTMeshRasterizationSettings(NamedTuple):
@@ -317,6 +239,8 @@ class NTMeshRasterizationSettings(NamedTuple):
     campos : torch.Tensor
     grid_threshold_factor : float
     texture_limit : int
+    texture_candidate_mode: int
+    texture_query_mode: int
     prefiltered : bool
     render_flag: RenderFlags 
     debug : bool
@@ -331,7 +255,7 @@ class NTMeshRasterizer(nn.Module):
         self.mlp_settings = mlp_settings
         
     def forward(self, vertices, triangles_indices, vertex_weights, grid,
-               weights, biases, sigma, scaling,  shs = None, colors_precomp = None):    
+               weights, biases, sigma, scaling, shs = None, colors_precomp = None):
         
         raster_settings = self.raster_settings
         hash_grid_settings = self.hash_grid_settings
@@ -359,42 +283,65 @@ class NTMeshRasterizer(nn.Module):
         out_mid_depth    = out_others[5, :, :]      
         out_distortion   = out_others[6, :, :]    
         
-        texture_bary_b0  = out_others[7, :, :]       
-        texture_bary_b1  = out_others[8, :, :]       
-        texture_bary_b2  = 1.0 - texture_bary_b0 - texture_bary_b1
-        
         texture_ids = texture_info[0]
         texture_weights = texture_info[1]
         texture_depths = texture_info[2]
+        texture_barys = texture_info[3]
         
         show_base    = (raster_settings.render_flag & RenderFlags.VisualizeBase) != 0
         show_texture = (raster_settings.render_flag & RenderFlags.VisualizeTexture) != 0
 
         if raster_settings.texture_limit > 0 and show_texture:
-            out_texture = texture_mesh(
-                            vertices,
-                            triangles_indices,
-                            texture_bary_b0,
-                            texture_bary_b1,
-                            texture_bary_b2,
-                            grid,
-                            weights,
-                            biases,
-                            raster_settings,
-                            hash_grid_settings,
-                            mlp_settings,
-                            texture_ids,
-                            texture_weights,
-                            texture_depths
-                          )
+            if raster_settings.texture_query_mode == TextureQueryModes.Dense:
+                out_texture = texture_mesh_dense(
+                        vertices,
+                        triangles_indices,
+                        grid,
+                        weights,
+                        biases,
+                        raster_settings,
+                        hash_grid_settings,
+                        mlp_settings,
+                        texture_ids,
+                        texture_weights,
+                        texture_barys,
+                      )
+            elif raster_settings.texture_query_mode == TextureQueryModes.Centroid:
+                out_texture = texture_mesh_centroid(
+                        vertices,
+                        triangles_indices,
+                        grid,
+                        weights,
+                        biases,
+                        raster_settings,
+                        hash_grid_settings,
+                        mlp_settings,
+                        texture_ids,
+                        texture_weights,
+                        texture_barys,
+                      )
+            elif raster_settings.texture_query_mode == TextureQueryModes.SparseAnchor:
+                out_texture = texture_mesh_sparse_anchor(
+                        vertices,
+                        triangles_indices,
+                        grid,
+                        weights,
+                        biases,
+                        raster_settings,
+                        hash_grid_settings,
+                        mlp_settings,
+                        texture_ids,
+                        texture_weights,
+                        texture_barys,
+                      )
+            else:
+                raise RuntimeError(f"Unknown texture_query_mode: {raster_settings.texture_query_mode}")
         else:
             out_texture = torch.zeros_like(out_color)
 
         # Conditional output based on RenderFlags
         if show_base and show_texture:
             out_colors = out_color + out_texture
-        elif show_texture:
-            out_colors = out_texture
         elif show_base:
             out_colors = out_color
         else:
@@ -403,6 +350,7 @@ class NTMeshRasterizer(nn.Module):
             "texture_ids": texture_ids,
             "texture_weights": texture_weights,
             "texture_depths": texture_depths,
+            "texture_barys": texture_barys,
             "out_no_texture": out_color,
             "out_texture": out_texture,
         }       

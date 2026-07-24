@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "profiles": {
+    "bvi_residual_1_2": {
+      "workflow": "bvi",
+      "render_mode": "combined",
+      "iteration": 30000,
+      "train_scale": 1,
+      "render_scale": 2,
+      "stages": [
+        "train",
+        "render",
+        "metrics"
+      ],
+      "train_args": [
+        "--texture_loss_target",
+        "residual",
+        "--image_loss_weight",
+        "1"
+      ]
+    },
+    "fixed_mesh_absolute_1_2": {
+      "workflow": "fixed_mesh_absolute",
+      "iteration": 30000,
+      "source_iteration": 30000,
+      "train_scale": 1,
+      "render_scale": 2,
+      "render_tag": "fixed_mesh_absolute_r2",
+      "stages": [
+        "train",
+        "render",
+        "metrics"
+      ],
+      "train_args": [
+        "--texture_query_mode",
+        "dense",
+        "--texture_limit",
+        "1"
+      ]
+    }
+  },
+  "experiments": {
+    "bvi_main": {
+      "profile": "bvi_residual_1_2",
+      "train_args": [
+        "--texture_query_mode",
+        "dense",
+        "--texture_limit",
+        "1",
+        "--texture_candidate_mode",
+        "max_alpha_transmittance"
+      ]
+    },
+    "bvi_main_cost": {
+      "profile": "bvi_residual_1_2",
+      "train_args": [
+        "--texture_query_mode",
+        "dense",
+        "--texture_limit",
+        "1",
+        "--texture_candidate_mode",
+        "max_alpha_transmittance",
+        "--log_runtime_summary"
+      ],
+      "render_args": [
+        "--log_runtime_summary"
+      ]
+    },
+    "base_only_control": {
+      "profile": "bvi_residual_1_2",
+      "render_mode": "base_only",
+      "render_tag": "base_only_r2",
+      "train_args": [
+        "--texture_query_mode",
+        "dense",
+        "--texture_limit",
+        "1",
+        "--texture_candidate_mode",
+        "max_alpha_transmittance"
+      ]
+    },
+    "ab1_centroid": {
+      "profile": "bvi_residual_1_2",
+      "train_args": [
+        "--texture_query_mode",
+        "centroid",
+        "--texture_limit",
+        "1",
+        "--texture_candidate_mode",
+        "max_alpha_transmittance"
+      ]
+    },
+    "ab1_sparse_anchor_render": {
+      "profile": "bvi_residual_1_2",
+      "stages": [
+        "render",
+        "metrics"
+      ],
+      "render_tag": "sparse_anchor_3vc",
+      "render_args": [
+        "--render_texture_query_mode_override",
+        "sparse_anchor",
+        "--texture_candidate_mode",
+        "max_alpha_transmittance",
+        "--texture_limit",
+        "1"
+      ]
+    },
+    "ab2_nearest_depth_k1": {
+      "profile": "bvi_residual_1_2",
+      "train_args": [
+        "--texture_query_mode",
+        "dense",
+        "--texture_candidate_mode",
+        "nearest_depth",
+        "--texture_limit",
+        "1"
+      ]
+    },
+    "ab2_max_alpha_k1": {
+      "profile": "bvi_residual_1_2",
+      "train_args": [
+        "--texture_query_mode",
+        "dense",
+        "--texture_candidate_mode",
+        "max_alpha",
+        "--texture_limit",
+        "1"
+      ]
+    },
+    "ab2_max_alpha_transmittance_k1": {
+      "profile": "bvi_residual_1_2",
+      "train_args": [
+        "--texture_query_mode",
+        "dense",
+        "--texture_candidate_mode",
+        "max_alpha_transmittance",
+        "--texture_limit",
+        "1"
+      ]
+    },
+    "ab2_max_alpha_transmittance_k2": {
+      "profile": "bvi_residual_1_2",
+      "train_args": [
+        "--texture_query_mode",
+        "dense",
+        "--texture_candidate_mode",
+        "max_alpha_transmittance",
+        "--texture_limit",
+        "2"
+      ]
+    },
+    "fixed_mesh_absolute": {
+      "profile": "fixed_mesh_absolute_1_2"
+    }
+  }
+}

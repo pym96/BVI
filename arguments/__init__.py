@@ -93,19 +93,21 @@ class NeTxParams(ParamGroup):
         self.mlp_output_dim = 48
         self.mlp_input_bias = 0.0
         self.num_layers = 2
+        self.texture_query_mode = "dense"
         super().__init__(parser, "Nexel Parameters", sentinel)
-        
+
 class PipelineParams(ParamGroup):
     def __init__(self, parser):
         self.convert_SHs_python = False
         self.compute_cov3D_python = False
         self.depth_ratio = 1.0
         self.debug = False
-        self.render_upsample_cap = 0
+        self.render_scale = 0
         self.grid_threshold_factor = 1.0
         self.no_texture_clamp = False
         self.no_texture_antialiasing = False
-        self.texture_upsample_cap = 0
+        self.texture_candidate_mode = "max_alpha_transmittance"
+        self.log_runtime_summary = False
         self.bool_settings = 0
         self.override_settings = -1        
         
@@ -162,6 +164,7 @@ class OptimizationParams(ParamGroup):
         
         self.lambda_texture = 0.5
         self.texture_loss_target = "auto"
+        self.image_loss_weight = 1.0
         self.texture_sh_unlock_steps = 1000
         
         # Learnable window function settings
@@ -248,8 +251,8 @@ def get_combined_args(parser : ArgumentParser):
     cfgfile_string = "Namespace()"
     args_cmdline = parser.parse_args(cmdlne_string)
 
-    # Track which arguments were explicitly provided on the command line so
-    # saved cfg_args remain the source of truth for omitted options.
+    # Saved cfg_args remains the source of truth for options omitted from the
+    # current command line. Only explicit CLI options override the checkpoint.
     option_to_dest = {}
     for action in parser._actions:
         for option in action.option_strings:
@@ -275,8 +278,8 @@ def get_combined_args(parser : ArgumentParser):
         pass
     args_cfgfile = eval(cfgfile_string)
 
-    # Start from parser defaults so older/incomplete cfg_args files still
-    # receive any missing attributes, then let saved cfg_args override them.
+    # Parser defaults fill attributes missing from old checkpoints, then saved
+    # values and explicit CLI overrides are applied in that order.
     merged_dict = vars(args_cmdline).copy()
     merged_dict.update(vars(args_cfgfile))
     for k,v in vars(args_cmdline).items():

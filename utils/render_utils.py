@@ -235,8 +235,20 @@ def load_img(pth: str) -> np.ndarray:
 	return image
 
 
-def create_videos(base_dir, input_dir, out_name, num_frames=480):
+def create_videos(
+	base_dir,
+	input_dir,
+	out_name,
+	num_frames=480,
+	fps=120,
+	file_suffix="_color",
+):
 	"""Creates videos out of the images saved to disk."""
+	if num_frames <= 0:
+		raise ValueError('num_frames must be positive.')
+	if fps <= 0:
+		raise ValueError('fps must be positive.')
+
 	# Last two parts of checkpoint path are experiment name and scene name.
 	video_prefix = f'{out_name}'
 
@@ -245,8 +257,12 @@ def create_videos(base_dir, input_dir, out_name, num_frames=480):
 
 	os.makedirs(base_dir, exist_ok=True)
 
-	img_file = os.path.join(input_dir, 'renders', f'{idx_to_str(0)}.png')
-	img = load_img(img_file)
+	file_ext = 'png'
+	file0 = os.path.join(input_dir, 'renders', f'{idx_to_str(0)}.{file_ext}')
+	if not os.path.exists(file0):
+		raise FileNotFoundError(f'Image file {file0} does not exist.')
+
+	img = load_img(file0)
 	shape = img.shape
 
 	print(f'Video shape is {shape[:2]}')
@@ -254,20 +270,13 @@ def create_videos(base_dir, input_dir, out_name, num_frames=480):
 	video_kwargs = {
 		'shape': shape[:2],
 		'codec': 'h264',
-		'fps': 120,
+		'fps': fps,
 		'crf': 18,
 	}
 
-	video_file = os.path.join(base_dir, f'{video_prefix}_color.mp4')
+	video_file = os.path.join(base_dir, f'{video_prefix}{file_suffix}.mp4')
 	input_format = 'rgb'
 
-	file_ext = 'png'
-	idx = 0
-
-	file0 = os.path.join(input_dir, 'renders', f'{idx_to_str(0)}.{file_ext}')
-
-	if not os.path.exists(file0):
-		return
 	print(f'Making video {video_file}...')
 	with media.VideoWriter(video_file, **video_kwargs, input_format=input_format) as writer:
 		for idx in tqdm(range(num_frames)):
@@ -275,13 +284,13 @@ def create_videos(base_dir, input_dir, out_name, num_frames=480):
 			img_file = os.path.join(input_dir, 'renders', f'{idx_to_str(idx)}.{file_ext}')
 
 			if not os.path.exists(img_file):
-				ValueError(f'Image file {img_file} does not exist.')
+				raise FileNotFoundError(f'Image file {img_file} does not exist.')
 			img = load_img(img_file)
 			img = img / 255.
 
 			frame = (np.clip(np.nan_to_num(img), 0., 1.) * 255.).astype(np.uint8)
 			writer.add_image(frame)
-			idx += 1
+	return video_file
 
 def save_img_u8(img, pth):
 	"""Save an image (probably RGB) in [0, 1] to disk as a uint8 PNG."""
