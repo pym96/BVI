@@ -25,3 +25,9 @@
 - Added preflight validation, explicit train/render/metrics parameter ownership, stage selection, scene subsets, dry-run command inspection, and opt-in partial runs.
 - Updated README.md and CLI.md to use the generalized interface and removed workstation-specific dataset defaults.
 - Nine CLI interface tests passed, including exact 13-scene expansion, main-protocol flags, fixed-mesh source resolution, render-only diagnostics, and fail-before-execution behavior. Renderer and CUDA code were not modified.
+
+2026-07-24
+- Merged `origin/main` at `15247d1` into `submission/cli-cleanup` and resolved the three PR conflicts in `arguments/__init__.py`, `render.py`, and `train.py`.
+- Preserved the submission-only query modes, candidate selection, 1->2 scaling, opt-in cost summaries, and combined/base-only boundary while incorporating main's saved-configuration precedence and complete training config snapshot.
+- Removed the incoming dataset-specific benchmark shell scripts, 11-scene suite, and hard-coded benchmark aggregator because the manifest/catalog runner supersedes them and they used the removed `--texture_upsample_cap` option.
+- Eleven CPU interface/regression tests, Python compilation, the main-method dry-run, and staged diff checks passed.

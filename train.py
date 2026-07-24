@@ -108,6 +108,7 @@ def training(
         opt, 
         pipe, 
         next_settings,
+        config_snapshot,
         testing_iterations,
         saving_iterations,
         checkpoint_iterations,
@@ -121,7 +122,7 @@ def training(
     
     first_iter = 0
     
-    tb_writer =  prepare_output_and_logger(dataset)
+    tb_writer =  prepare_output_and_logger(config_snapshot)
     
     # --- Mode-specific workflow: freeze irrelevant param groups ---
     from diff_ntm_rasterization import RenderFlags
@@ -706,9 +707,17 @@ if __name__ == "__main__":
     lps.render_mode = args.render_mode
     ops = op.extract(args)
     pps = pp.extract(args)
+    next_settings = ntp.extract(args)
 
     if args.indoor:
         ops = update_indoor(ops)
+
+    cfg_snapshot = vars(args).copy()
+    cfg_snapshot.update(vars(lps))
+    cfg_snapshot.update(vars(ops))
+    cfg_snapshot.update(vars(pps))
+    cfg_snapshot.update(vars(next_settings))
+    cfg_snapshot = Namespace(**cfg_snapshot)
 
     # Map CLI render_mode to RenderFlags
     from diff_ntm_rasterization import RenderFlags
@@ -725,7 +734,8 @@ if __name__ == "__main__":
     training(lps,
              ops,
              pps,
-             ntp,
+             next_settings,
+             cfg_snapshot,
              args.test_iterations,
              args.save_iterations,
              args.checkpoint_iterations,
