@@ -83,13 +83,17 @@ The dataset path is normally recovered from `<output>/cfg_args`. Pass
 
 ## Paper Reproduction
 
-The canonical main-method launcher uses renderer scale 1 for training and scale
-2 for evaluation over the 13 reported scenes:
+The canonical runner reads scene paths and experiment parameters from JSON
+instead of embedding workstation-specific rules in shell scripts. The main
+method trains at renderer scale 1 and evaluates at scale 2 over the 13 reported
+scenes:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_all_bvi_paper_1_2_local.sh \
-  bvi_main_1_2 <dataset_root>
+CUDA_VISIBLE_DEVICES=0 python tools/run_experiment.py bvi_main \
+  --dataset-root <dataset_root> \
+  --run-root outputs/bvi_main_1_2
 ```
 
 See `CLI.md` for the candidate-selection and query-granularity ablations, the
-fixed-mesh absolute-appearance control, and opt-in cost reporting.
+fixed-mesh absolute-appearance control, custom scene manifests, stage selection,
+and opt-in cost reporting.

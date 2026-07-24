@@ -1,198 +1,104 @@
 # NTM Splatting Experiment CLI
 
-This document fixes the local training, rendering, and metrics protocol used for the residual appearance experiments.
+`tools/run_experiment.py` is the single orchestration interface for training,
+rendering, and metrics. Dataset layout and experiment protocol are separate
+inputs:
 
-## Rebuild After CUDA Changes
+- `configs/paper_scenes.json` maps scene names to paths relative to a dataset
+  root and records scene-specific training arguments such as `--indoor`.
+- `configs/paper_experiments.json` defines the BVI main method, ablations,
+  controls, scales, and stage-specific arguments.
 
-The candidate-triangle selector is implemented in the CUDA rasterizer. Rebuild before running ablation 2:
-
-```bash
-bash compile.sh
-```
-
-## Dataset Root
-
-The all-scene scripts expect this layout:
-
-```text
-<dataset_root>/
-  colmap_tandt_db/tandt/{truck,train}
-  colmap_tandt_db/db/{drjohnson,playroom}
-  360_v2/{bicycle,garden,stump,flowers,treehill,room,counter,kitchen,bonsai}
-```
-
-Use a bare run name by default. The output path is:
-
-```text
-outputs/<run_name>/<scene_name>
-```
+The runner contains no workstation path, benchmark scene-name rule, or
+train-versus-render flag heuristic.
 
 ## Main Method
 
-The canonical paper launcher trains and evaluates exactly the 13 reported
-scenes. It uses renderer scale 1 during training and scale 2 for the final
-test-set render and metrics:
+The canonical paper protocol trains at renderer scale 1 and evaluates at scale
+2 over the reported 13 scenes:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_all_bvi_paper_1_2_local.sh \
-  bvi_main_1_2 \
-  /data/public/wrt/vision/pjx/dataset
+CUDA_VISIBLE_DEVICES=0 python tools/run_experiment.py bvi_main \
+  --dataset-root /path/to/datasets \
+  --run-root outputs/bvi_main_1_2
 ```
 
-`run_all_bvi_paper_1_2_local.sh` fixes the main BVI configuration:
+Every model is stored at `<run-root>/<scene>`. The default lifecycle is:
 
 ```text
---texture_query_mode dense
---texture_limit 1
---texture_candidate_mode max_alpha_transmittance
---texture_loss_target residual
---image_loss_weight 1
-TRAIN_RENDER_SCALE=1
-RENDER_SCALE=2
+train.py -> render.py -> metrics.py
 ```
 
-The lower-level `run_selected_train1_render2_local.sh` launcher defaults to the
-same 13 scenes and accepts scene-list environment overrides for pilot subsets.
-
-## Ablation 1: Residual Sampling Density
-
-Sample-wise residual query, the main method:
+Use `--dry-run` to inspect the exact commands without checking paths or starting
+a process:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_selected_train1_render2_local.sh \
-  combined \
-  ab1_samplewise \
-  /data/public/wrt/vision/pjx/dataset \
-  --texture_query_mode dense \
-  --texture_limit 1 \
-  --texture_candidate_mode max_alpha_transmittance
+python tools/run_experiment.py bvi_main \
+  --dataset-root /path/to/datasets \
+  --run-root outputs/bvi_main_1_2 \
+  --scene garden \
+  --dry-run
 ```
 
-Primitive-constant centroid residual query:
+Repeat `--scene` for an ordered pilot subset. Override lifecycle stages when
+resuming an existing run:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_selected_train1_render2_local.sh \
-  combined \
-  ab1_centroid \
-  /data/public/wrt/vision/pjx/dataset \
-  --texture_query_mode centroid \
-  --texture_limit 1 \
-  --texture_candidate_mode max_alpha_transmittance
+CUDA_VISIBLE_DEVICES=0 python tools/run_experiment.py bvi_main \
+  --dataset-root /path/to/datasets \
+  --run-root outputs/bvi_main_1_2 \
+  --stages render metrics
 ```
 
-Render-only 3V+C sparse-anchor diagnostic from an already trained full BVI checkpoint:
+Missing datasets, source checkpoints, or render-only model roots fail a
+preflight before any scene starts. `--allow-missing-scenes` opts into partial
+runs explicitly.
+
+## Experiment Catalog
+
+The bundled catalog contains:
+
+| Experiment | Purpose | Default stages |
+| --- | --- | --- |
+| `bvi_main` | Matched 1→2 full BVI method | train, render, metrics |
+| `bvi_main_cost` | Main method with timing/query summaries | train, render, metrics |
+| `base_only_control` | Internal base-only render-mode control | train, render, metrics |
+| `ab1_centroid` | Primitive-constant centroid query | train, render, metrics |
+| `ab1_sparse_anchor_render` | 3V+C inference diagnostic | render, metrics |
+| `ab2_nearest_depth_k1` | Nearest-depth carrier | train, render, metrics |
+| `ab2_max_alpha_k1` | Maximum-opacity carrier | train, render, metrics |
+| `ab2_max_alpha_transmittance_k1` | Maximum-contribution carrier | train, render, metrics |
+| `ab2_max_alpha_transmittance_k2` | Top-2 contribution carrier | train, render, metrics |
+| `fixed_mesh_absolute` | Absolute neural appearance on a frozen BVI mesh | train, render, metrics |
+
+Run any trainable ablation by changing only the experiment name and run root:
 
 ```bash
-RENDER_SCALE=2 CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_all_render_metrics_local.sh \
-  ab1_samplewise \
-  /data/public/wrt/vision/pjx/dataset \
-  --render_texture_query_mode_override sparse_anchor \
-  --render_tag sparse_anchor_3vc \
-  --texture_candidate_mode max_alpha_transmittance \
-  --texture_limit 1
+CUDA_VISIBLE_DEVICES=0 python tools/run_experiment.py ab2_nearest_depth_k1 \
+  --dataset-root /path/to/datasets \
+  --run-root outputs/ab2_nearest_depth_k1
 ```
 
-This is an inference-time approximation of the trained dense residual field. It queries residual SH coefficients at three vertices plus the face centroid, interpolates those coefficients within the centroid split of the triangle, and evaluates SH at the selected sample direction.
-
-MeshSplatting/base-only comparison should be reported from the aligned MeshSplatting baseline, not from a residual branch run with disabled texture unless explicitly stated.
-
-## Ablation 2: Candidate Triangle Selection
-
-This ablation tests which candidate triangle should receive residual compensation for a rasterization sample.
-
-Nearest-depth selector:
+The sparse-anchor diagnostic rerenders a completed sample-wise BVI run, so its
+run root points to that checkpoint:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_selected_train1_render2_local.sh \
-  combined \
-  ab2_nearest_depth_k1 \
-  /data/public/wrt/vision/pjx/dataset \
-  --texture_candidate_mode nearest_depth \
-  --texture_limit 1
+CUDA_VISIBLE_DEVICES=0 python tools/run_experiment.py ab1_sparse_anchor_render \
+  --dataset-root /path/to/datasets \
+  --run-root outputs/bvi_main_1_2
 ```
 
-Max-alpha selector:
+For the fixed-mesh absolute-appearance control, also provide the completed BVI
+run whose per-scene geometry is frozen:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_selected_train1_render2_local.sh \
-  combined \
-  ab2_max_alpha_k1 \
-  /data/public/wrt/vision/pjx/dataset \
-  --texture_candidate_mode max_alpha \
-  --texture_limit 1
+CUDA_VISIBLE_DEVICES=0 python tools/run_experiment.py fixed_mesh_absolute \
+  --dataset-root /path/to/datasets \
+  --run-root outputs/fixed_mesh_absolute_1_2 \
+  --source-run-root outputs/bvi_main_1_2
 ```
 
-Max alpha-transmittance selector, main method:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_selected_train1_render2_local.sh \
-  combined \
-  ab2_max_alpha_transmittance_k1 \
-  /data/public/wrt/vision/pjx/dataset \
-  --texture_candidate_mode max_alpha_transmittance \
-  --texture_limit 1
-```
-
-Top-2 alpha-transmittance selector, quality upper-bound / cost comparison:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_selected_train1_render2_local.sh \
-  combined \
-  ab2_max_alpha_transmittance_k2 \
-  /data/public/wrt/vision/pjx/dataset \
-  --texture_candidate_mode max_alpha_transmittance \
-  --texture_limit 2
-```
-
-For the paper table, compare quality metrics together with query footprint from
-`render_time_summary.txt`. Runtime summaries are opt-in; pass
-`--log_runtime_summary` when collecting timing or query-footprint numbers.
-
-## Render-Only And Metrics
-
-Training uses `--render_scale 1`. For final reporting, rerender existing checkpoints with render scale 2:
-
-```bash
-RENDER_SCALE=2 CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_all_render_metrics_local.sh \
-  ab2_max_alpha_transmittance_k1 \
-  /data/public/wrt/vision/pjx/dataset \
-  --texture_candidate_mode max_alpha_transmittance \
-  --texture_limit 1 \
-  --log_runtime_summary
-```
-
-For the top-2 run, keep `--texture_limit 2` during rerender:
-
-```bash
-RENDER_SCALE=2 CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_all_render_metrics_local.sh \
-  ab2_max_alpha_transmittance_k2 \
-  /data/public/wrt/vision/pjx/dataset \
-  --texture_candidate_mode max_alpha_transmittance \
-  --texture_limit 2 \
-  --log_runtime_summary
-```
-
-Do not pass `--render_scale` to the render-only script. Use `RENDER_SCALE=<n>` instead.
-
-## Fixed-Mesh Absolute-Appearance Control
-
-This control loads a completed BVI checkpoint, freezes its geometry, topology,
-opacity, and window parameters, disables vertex-SH appearance, reinitializes the
-neural field, and trains that field to predict absolute appearance. It therefore
-tests residual decomposition without changing the supporting mesh.
-
-Run it over the same 13 scenes using the matched 1→2 protocol:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_all_fixed_mesh_absolute_1_2_local.sh \
-  fixed_mesh_absolute_1_2 \
-  outputs/bvi_main_1_2 \
-  /data/public/wrt/vision/pjx/dataset
-```
-
-The output metadata records the source checkpoint and SHA-256 digests of the
-frozen mesh tensors. Training checks those digests before saving. Aggregate the
-completed results with:
+Aggregate that control after completion:
 
 ```bash
 python tools/summarize_fixed_mesh_absolute.py \
@@ -200,34 +106,92 @@ python tools/summarize_fixed_mesh_absolute.py \
   --reference-root outputs/bvi_main_1_2
 ```
 
-## Outputs To Collect
+## Custom Datasets
 
-Metrics are written by `metrics.py` under each model root. With
-`--log_runtime_summary`, render timing and query-footprint summaries are written to:
+Pass a different scene manifest with `--scenes-file`. Relative `source` values
+are resolved under `--dataset-root`; absolute values are accepted for manifests
+that span multiple roots.
 
-```text
-outputs/<run_name>/<scene_name>/test/ours_30000/render_time_summary.txt
+```json
+{
+  "version": 1,
+  "scenes": [
+    {
+      "name": "outdoor_scene",
+      "source": "collection/outdoor_scene"
+    },
+    {
+      "name": "indoor_scene",
+      "source": "collection/indoor_scene",
+      "train_args": ["--indoor"]
+    }
+  ]
+}
 ```
 
-Important fields for ablation 2:
+Scene-level `train_args`, `render_args`, and `metrics_args` are passed only to
+their named stage.
 
-```text
-texture_candidate_mode
-texture_query_mode
-candidate_count
-valid_sample_count
-dense_query_count
-executed_query_count
-hash_grid_activation_elements
-mlp_output_elements
-fps
+## Custom Experiments
+
+Pass another catalog with `--catalog`. A profile contains shared protocol
+settings; an experiment selects a profile and adds only its delta:
+
+```json
+{
+  "version": 1,
+  "profiles": {
+    "residual_1_2": {
+      "workflow": "bvi",
+      "render_mode": "combined",
+      "iteration": 30000,
+      "train_scale": 1,
+      "render_scale": 2,
+      "stages": ["train", "render", "metrics"],
+      "train_args": [
+        "--texture_loss_target", "residual",
+        "--image_loss_weight", "1"
+      ]
+    }
+  },
+  "experiments": {
+    "my_variant": {
+      "profile": "residual_1_2",
+      "train_args": [
+        "--texture_candidate_mode", "nearest_depth",
+        "--texture_limit", "1"
+      ]
+    }
+  }
+}
 ```
 
-Interpretation:
+Run it with:
 
-```text
-K=1 max_alpha_transmittance: dominant contributor residual compensation.
-K=2 max_alpha_transmittance: multi-contributor residual upper bound with higher query cost.
-nearest_depth: geometry-only selector.
-max_alpha: opacity-only selector.
+```bash
+python tools/run_experiment.py my_variant \
+  --catalog /path/to/catalog.json \
+  --scenes-file /path/to/scenes.json \
+  --dataset-root /path/to/datasets \
+  --run-root outputs/my_variant
 ```
+
+The runner owns source/model paths, iteration, scale, render mode, render tag,
+and lifecycle flags. Putting one of those flags in a manifest or catalog is a
+configuration error. This prevents downstream arguments from silently
+overriding the protocol.
+
+## Cost Reporting
+
+`bvi_main_cost` enables `--log_runtime_summary` for both training and rendering.
+Training summaries are written under each model directory; render timing and
+query-footprint summaries are written under the selected
+`test/ours_<iteration>` method directory. Aggregate them with:
+
+```bash
+python tools/aggregate_memquery_results.py outputs/bvi_main_cost
+```
+
+The candidate selector is implemented in the CUDA rasterizer. Rebuild with
+`bash compile.sh` before running candidate-selection ablations after CUDA source
+changes.

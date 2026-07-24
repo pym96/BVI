@@ -18,3 +18,10 @@
 - Removed residual-only/Gabor launch paths, the sparse-separable experiment launchers, legacy upsample-cap CLI, temporary rerender script, and compare_base_renderers.py. The previously documented sparse_separable experiment is not part of this submission branch.
 - Audited the base forward path against mesh-splatting: vertex SH color, opacity, perspective-correct interpolation, alpha-transmittance compositing, background blending, and area downsampling remain aligned; residual carrier collection is an added side output.
 - Shell syntax, Python AST parsing, tool help, and git diff checks passed. GPU entry-point smoke tests remain unavailable in this shell because diff_ntm_rasterization and plyfile are not installed.
+
+2026-07-24
+- Replaced 17 dataset-specific and mode-specific shell launchers with one manifest/catalog-driven experiment CLI.
+- Moved the 13-scene dataset mapping and indoor flags to `configs/paper_scenes.json`; moved main, cost, ablation, base-only, and fixed-mesh protocols to `configs/paper_experiments.json`.
+- Added preflight validation, explicit train/render/metrics parameter ownership, stage selection, scene subsets, dry-run command inspection, and opt-in partial runs.
+- Updated README.md and CLI.md to use the generalized interface and removed workstation-specific dataset defaults.
+- Nine CLI interface tests passed, including exact 13-scene expansion, main-protocol flags, fixed-mesh source resolution, render-only diagnostics, and fail-before-execution behavior. Renderer and CUDA code were not modified.
