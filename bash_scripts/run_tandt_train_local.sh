@@ -4,7 +4,7 @@ set -euo pipefail
 if [ "$#" -lt 1 ]; then
   echo "Usage: bash bash_scripts/run_tandt_train_local.sh <run_name> [dataset_root] [extra train args...]"
   echo "Example:"
-  echo "  CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_tandt_train_local.sh gabor_v2 /data/public/wrt/vision/pjx/dataset/colmap_tandt_db/tandt"
+  echo "  CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_tandt_train_local.sh bvi_run /data/public/wrt/vision/pjx/dataset/colmap_tandt_db/tandt"
   exit 1
 fi
 

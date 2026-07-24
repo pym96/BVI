@@ -3,13 +3,12 @@ import torch.nn.functional as F
 
 from .query_field import NTMeshField
 from .spherical import spherical_harmonics
-from .utils import _make_lazy_cuda_func
 
 
 class TextureQueryModes:
     Dense = 0
-    SparseSeparable = 1
     Centroid = 2
+    SparseAnchor = 3
 
 
 def _query_ntm_field(query_xyz, grid, weights, biases, raster_settings, hash_grid_settings, mlp_settings):
@@ -27,118 +26,6 @@ def _query_ntm_field(query_xyz, grid, weights, biases, raster_settings, hash_gri
         min=-10.0,
         max=10.0,
     )
-
-
-def sparse_separable_compose(
-    texture_ids,
-    texture_weights,
-    texture_barys,
-    triangle_to_unique,
-    coeffs,
-    vertices,
-    triangles_indices,
-    campos,
-    spatial_basis_count,
-    residual_sh_degree,
-):
-    return _SparseSeparableCompose.apply(
-        texture_ids.contiguous(),
-        texture_weights.contiguous(),
-        texture_barys.contiguous(),
-        triangle_to_unique.contiguous(),
-        coeffs.contiguous(),
-        vertices.contiguous(),
-        triangles_indices.contiguous(),
-        campos.contiguous(),
-        spatial_basis_count,
-        residual_sh_degree,
-    )
-
-
-class _SparseSeparableCompose(torch.autograd.Function):
-    @staticmethod
-    def forward(
-        ctx,
-        texture_ids,
-        texture_weights,
-        texture_barys,
-        triangle_to_unique,
-        coeffs,
-        vertices,
-        triangles_indices,
-        campos,
-        spatial_basis_count,
-        residual_sh_degree,
-    ):
-        args = (
-            texture_ids,
-            texture_weights,
-            texture_barys,
-            triangle_to_unique,
-            coeffs,
-            vertices,
-            triangles_indices,
-            campos,
-            spatial_basis_count,
-            residual_sh_degree,
-        )
-
-        # Invoke C++/CUDA rasterizer
-        out_texture = _make_lazy_cuda_func("sparse_separable_compose")(*args)
-        ctx.spatial_basis_count = spatial_basis_count
-        ctx.residual_sh_degree = residual_sh_degree
-        ctx.save_for_backward(
-            texture_ids,
-            texture_weights,
-            texture_barys,
-            triangle_to_unique,
-            coeffs,
-            vertices,
-            triangles_indices,
-            campos,
-        )
-        return out_texture
-
-    @staticmethod
-    def backward(ctx, grad_out_texture):
-        (
-            texture_ids,
-            texture_weights,
-            texture_barys,
-            triangle_to_unique,
-            coeffs,
-            vertices,
-            triangles_indices,
-            campos,
-        ) = ctx.saved_tensors
-        args = (
-            texture_ids,
-            texture_weights,
-            texture_barys,
-            triangle_to_unique,
-            coeffs,
-            vertices,
-            triangles_indices,
-            campos,
-            ctx.spatial_basis_count,
-            ctx.residual_sh_degree,
-            grad_out_texture.contiguous(),
-        )
-
-        # Invoke C++/CUDA rasterizer
-        grad_coeffs = _make_lazy_cuda_func("sparse_separable_compose_backward")(*args)
-        return (
-            None,
-            None,
-            None,
-            None,
-            grad_coeffs,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
 
 
 def texture_mesh_dense(
@@ -285,7 +172,7 @@ def texture_mesh_centroid(
     return out_texture
 
 
-def texture_mesh_sparse_separable(
+def texture_mesh_sparse_anchor(
     vertices,
     triangles_indices,
     grid,
@@ -301,10 +188,12 @@ def texture_mesh_sparse_separable(
     use_texture_clamp = (raster_settings.render_flag & (1 << 14)) != 0
     H = raster_settings.image_height
     W = raster_settings.image_width
+    texture_limit = raster_settings.texture_limit
     device = out_texture_ids.device
 
     ids = out_texture_ids.reshape(-1).long()
     weights_flat = out_texture_weights.reshape(-1)
+    bary_flat = out_texture_barys.reshape(-1, 2)
 
     weight_threshold = 0.1
     valid_mask = (ids != -1) & (weights_flat > weight_threshold)
@@ -315,13 +204,13 @@ def texture_mesh_sparse_separable(
 
     unique_ids = torch.unique(valid_ids, sorted=False)
     unique_triangles = triangles_indices[unique_ids]
-    v0 = vertices[unique_triangles[:, 0]]
-    v1 = vertices[unique_triangles[:, 1]]
-    v2 = vertices[unique_triangles[:, 2]]
-    centroid = (v0 + v1 + v2) / 3.0
-    anchors = torch.stack((v0, v1, v2, centroid), dim=1).reshape(-1, 3).detach()
+    anchor_v0 = vertices[unique_triangles[:, 0]]
+    anchor_v1 = vertices[unique_triangles[:, 1]]
+    anchor_v2 = vertices[unique_triangles[:, 2]]
+    anchor_centroid = (anchor_v0 + anchor_v1 + anchor_v2) / 3.0
+    anchors = torch.stack((anchor_v0, anchor_v1, anchor_v2, anchor_centroid), dim=1).reshape(-1, 3).detach()
 
-    coeffs = _query_ntm_field(
+    mlp_vals = _query_ntm_field(
         anchors,
         grid,
         weights,
@@ -331,41 +220,42 @@ def texture_mesh_sparse_separable(
         mlp_settings,
     )
 
-    spatial_basis_count = raster_settings.local_basis_count
-    angular_coeff_count = (raster_settings.residual_sh_degree + 1) ** 2
-    required_dim = spatial_basis_count * angular_coeff_count * 3
-    if coeffs.shape[-1] < required_dim:
-        raise RuntimeError(
-            f"Sparse separable texture mode requires mlp_output_dim >= {required_dim}, got {coeffs.shape[-1]}."
-        )
+    max_coeffs = raster_settings.texture_max_coeff
+    anchor_sh_vals = mlp_vals[..., :3*max_coeffs].reshape(unique_ids.shape[0], 4, max_coeffs, 3)
 
-    coeffs = coeffs[..., :required_dim].reshape(
-        unique_ids.shape[0],
-        4,
-        spatial_basis_count,
-        angular_coeff_count,
-        3,
-    )
     triangle_to_unique = torch.full(
         (triangles_indices.shape[0],),
         -1,
-        dtype=torch.int32,
+        dtype=torch.long,
         device=device,
     )
-    triangle_to_unique[unique_ids] = torch.arange(unique_ids.shape[0], dtype=torch.int32, device=device)
+    triangle_to_unique[unique_ids] = torch.arange(unique_ids.shape[0], dtype=torch.long, device=device)
+    valid_unique_idx = triangle_to_unique[valid_ids]
 
-    out_texture = sparse_separable_compose(
-        out_texture_ids,
-        out_texture_weights,
-        out_texture_barys,
-        triangle_to_unique,
-        coeffs,
-        vertices,
-        triangles_indices,
-        raster_settings.campos,
-        spatial_basis_count,
-        raster_settings.residual_sh_degree,
-    )
+    b0 = bary_flat[valid_mask, 0]
+    b1 = bary_flat[valid_mask, 1]
+    b2 = 1.0 - b0 - b1
+    bary = torch.stack((b0, b1, b2), dim=1)
+    min_bary = bary.min(dim=1, keepdim=True).values
+    anchor_interp_weights = torch.cat((bary - min_bary, 3.0 * min_bary), dim=1)
+    valid_anchor_sh_vals = anchor_sh_vals[valid_unique_idx]
+    sh_vals = (valid_anchor_sh_vals * anchor_interp_weights[:, :, None, None]).sum(dim=1)
+
+    valid_triangles = triangles_indices[valid_ids]
+    v0 = vertices[valid_triangles[:, 0]]
+    v1 = vertices[valid_triangles[:, 1]]
+    v2 = vertices[valid_triangles[:, 2]]
+    xyz = (b0.unsqueeze(-1) * v0 + b1.unsqueeze(-1) * v1 + b2.unsqueeze(-1) * v2).detach()
+    dirs = F.normalize(xyz - raster_settings.campos.unsqueeze(0), dim=-1)
+    final_colors = spherical_harmonics(dirs, sh_vals, raster_settings.texture_sh_degree, max_coeffs)
+
+    total_pixels = ids.shape[0]
+    all_colors = torch.zeros((total_pixels, 3), dtype=torch.float32, device=device)
+    all_colors[valid_mask] = final_colors
+    all_colors = all_colors.reshape(texture_limit, H, W, 3)
+
+    valid_weights = out_texture_weights.reshape(texture_limit, H, W) * (out_texture_ids != -1).float()
+    out_texture = torch.sum(all_colors * valid_weights[..., None], dim=0).permute(2, 0, 1)
 
     if use_texture_clamp:
         out_texture = torch.clamp(out_texture, 0.0, 1.0)

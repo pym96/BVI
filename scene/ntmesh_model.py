@@ -191,16 +191,10 @@ class NTMeshModel:
             self.texture_query_mode = TextureQueryModes.Dense
         elif texture_query_mode == "centroid":
             self.texture_query_mode = TextureQueryModes.Centroid
-        elif texture_query_mode == "sparse_separable":
-            self.texture_query_mode = TextureQueryModes.SparseSeparable
+        elif texture_query_mode == "sparse_anchor":
+            self.texture_query_mode = TextureQueryModes.SparseAnchor
         else:
-            raise ValueError("--texture_query_mode must be one of: dense, centroid, sparse_separable")
-        self.local_basis_count = getattr(next_settings, "local_basis_count", 4)
-        self.residual_sh_degree = getattr(next_settings, "residual_sh_degree", 1)
-        if self.local_basis_count < 1:
-            raise ValueError("--local_basis_count must be >= 1")
-        if self.residual_sh_degree < 0 or self.residual_sh_degree > 3:
-            raise ValueError("--residual_sh_degree must be between 0 and 3")
+            raise ValueError("--texture_query_mode must be one of: dense, centroid, sparse_anchor")
         
         self.optimizer = None
         
@@ -238,13 +232,6 @@ class NTMeshModel:
             activation_mode=1, # ReLU activation
             output_activation_mode=0, # No activation
         )
-        if self.texture_query_mode == TextureQueryModes.SparseSeparable:
-            required_output_dim = self.local_basis_count * ((self.residual_sh_degree + 1) ** 2) * 3
-            if self.mlp_settings.output_dim < required_output_dim:
-                raise ValueError(
-                    "sparse_separable requires mlp_output_dim >= "
-                    f"local_basis_count * (residual_sh_degree + 1)^2 * 3 = {required_output_dim}"
-                )
         num_biases = self.mlp_settings.num_layers * self.mlp_settings.hidden_dim + self.mlp_settings.output_dim
         bias_factor = 0.0
         weights_init = init_tcnn_mlp_weights(self.mlp_settings)
@@ -321,7 +308,7 @@ class NTMeshModel:
                 self.active_sh_degree += 1
 
     def oneupTextureSHdegree(self):
-            if self.neural_texture_enabled and self.texture_query_mode == TextureQueryModes.Dense and self.active_texture_sh_degree < self.max_texture_sh_degree:
+            if self.neural_texture_enabled and self.active_texture_sh_degree < self.max_texture_sh_degree:
                 self.active_texture_sh_degree += 1
 
     def update_learning_rate(self, iteration):
@@ -469,8 +456,6 @@ class NTMeshModel:
         # Neural Texture params
         point_cloud_state_dict["neural_texture_enabled"] = self.neural_texture_enabled
         point_cloud_state_dict["texture_query_mode"] = self.texture_query_mode
-        point_cloud_state_dict["local_basis_count"] = self.local_basis_count
-        point_cloud_state_dict["residual_sh_degree"] = self.residual_sh_degree
         if self.neural_texture_enabled:
             point_cloud_state_dict["grid"] = self.grid
             point_cloud_state_dict["weights"] = self.weights
@@ -497,8 +482,8 @@ class NTMeshModel:
         state_neural_texture_enabled = state.get("neural_texture_enabled", "grid" in state)
         self.neural_texture_enabled = bool(self.neural_texture_enabled and state_neural_texture_enabled)
         self.texture_query_mode = state.get("texture_query_mode", self.texture_query_mode)
-        self.local_basis_count = state.get("local_basis_count", self.local_basis_count)
-        self.residual_sh_degree = state.get("residual_sh_degree", self.residual_sh_degree)
+        if self.texture_query_mode not in (TextureQueryModes.Dense, TextureQueryModes.Centroid, TextureQueryModes.SparseAnchor):
+            raise ValueError("Unsupported checkpoint texture_query_mode for this clean build.")
         if self.neural_texture_enabled and "grid" in state:
             self.grid            = state["grid"].to(device).to(torch.float32).detach().clone().requires_grad_(True)
             self.weights         = state["weights"].to(device).to(torch.float32).detach().clone().requires_grad_(True)
@@ -523,8 +508,6 @@ class NTMeshModel:
             self.biases,
             self.active_texture_sh_degree,
             self.texture_query_mode,
-            self.local_basis_count,
-            self.residual_sh_degree,
             self.optimizer.state_dict(),
         )
     
@@ -561,9 +544,24 @@ class NTMeshModel:
              self.biases,
              self.active_texture_sh_degree,
              self.texture_query_mode,
-             self.local_basis_count,
-             self.residual_sh_degree,
+             _legacy_unused_0,
+             _legacy_unused_1,
              opt_dict) = model_args
+            if self.texture_query_mode not in (TextureQueryModes.Dense, TextureQueryModes.Centroid, TextureQueryModes.SparseAnchor):
+                raise ValueError("Unsupported checkpoint texture_query_mode for this clean build.")
+        elif len(model_args) == 10:
+            (neural_texture_enabled,
+             self.active_sh_degree,
+             self._features_dc,
+             self._features_rest,
+             self.grid,
+             self.weights,
+             self.biases,
+             self.active_texture_sh_degree,
+             self.texture_query_mode,
+             opt_dict) = model_args
+            if self.texture_query_mode not in (TextureQueryModes.Dense, TextureQueryModes.Centroid, TextureQueryModes.SparseAnchor):
+                raise ValueError("Unsupported checkpoint texture_query_mode for this clean build.")
         else:
             raise ValueError(f"Unsupported checkpoint tuple length: {len(model_args)}")
         self.neural_texture_enabled = bool(self.neural_texture_enabled and neural_texture_enabled)

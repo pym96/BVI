@@ -36,10 +36,9 @@
 			None              = 0,
 			VisualizeGeometry = 1 << 0,  // Only mesh geometry, no color
 			VisualizeBase = 1 << 1, // Only base map
-			VisualizeTexture  = 1 << 2,  // Only neural texture
-			VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture,
-			VisualizeTextureOnly = VisualizeTexture
-		};
+				VisualizeTexture  = 1 << 2,  // Add neural texture contribution
+				VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture
+			};
 
 	 // Perform initial steps for each Triangle prior to rasterization.
 	 void preprocess(int P, int D, int M,

@@ -27,7 +27,7 @@ from .texture_strategies import (
     TextureQueryModes,
     texture_mesh_centroid,
     texture_mesh_dense,
-    texture_mesh_sparse_separable,
+    texture_mesh_sparse_anchor,
 )
 
 
@@ -217,7 +217,6 @@ class RenderFlags:
     VisualizeBase      = 1 << 1
     VisualizeTexture   = 1 << 2
     VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture
-    VisualizeTextureOnly    = VisualizeTexture
 
 class TextureCandidateModes:
     MaxAlphaTransmittance = 0
@@ -242,8 +241,6 @@ class NTMeshRasterizationSettings(NamedTuple):
     texture_limit : int
     texture_candidate_mode: int
     texture_query_mode: int
-    local_basis_count: int
-    residual_sh_degree: int
     prefiltered : bool
     render_flag: RenderFlags 
     debug : bool
@@ -323,8 +320,8 @@ class NTMeshRasterizer(nn.Module):
                         texture_weights,
                         texture_barys,
                       )
-            elif raster_settings.texture_query_mode == TextureQueryModes.SparseSeparable:
-                out_texture = texture_mesh_sparse_separable(
+            elif raster_settings.texture_query_mode == TextureQueryModes.SparseAnchor:
+                out_texture = texture_mesh_sparse_anchor(
                         vertices,
                         triangles_indices,
                         grid,
@@ -345,8 +342,6 @@ class NTMeshRasterizer(nn.Module):
         # Conditional output based on RenderFlags
         if show_base and show_texture:
             out_colors = out_color + out_texture
-        elif show_texture:
-            out_colors = out_texture
         elif show_base:
             out_colors = out_color
         else:

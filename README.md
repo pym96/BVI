@@ -55,16 +55,41 @@ Render-mode controls:
 ```bash
 python train.py -s <dataset> -m <output> --render_mode base_only --eval
 python train.py -s <dataset> -m <output> --render_mode combined --eval
-```
-
-Residual visualization from a trained combined checkpoint:
-
-```bash
-python render.py -m <output> --render_mode residual_only --skip_train
+python render.py -s <dataset> -m <output> --render_scale 2
 ```
 
 Notes:
 
-- `residual_only` is primarily a visualization/analysis mode for a trained `combined` checkpoint.
-- Training from scratch with `--render_mode residual_only` is not the recommended paper setting, because the branch no longer behaves as a strict residual on top of the base path.
-- `combined` is the full method; `base_only` and `residual_only` are analysis/control modes.
+- `combined` is the full BVI method.
+- `base_only` disables the neural texture branch for controlled mesh-only comparisons.
+- `--render_scale <n>` directly sets the render resolution multiplier. The default
+  value `0` follows the model's internal training/render scale.
+- Runtime summary files are disabled by default. Pass `--log_runtime_summary`
+  when collecting training time, render FPS, memory, or query-footprint numbers.
+
+## Create A Video From A Checkpoint
+
+Render an elliptical camera path from the latest existing checkpoint without
+running training:
+
+```bash
+python create_video.py -m <output> --iteration -1 --save_as output_video.mp4
+```
+
+The dataset path is normally recovered from `<output>/cfg_args`. Pass
+`-s <dataset>` if that saved path is unavailable. Useful video controls include
+`--num_frames`, `--fps`, `--render_scale`, `--render_mode`, and
+`--trajectory ellipse|zoom`. Rendered frames are kept under `<output>/traj/renders`.
+
+## Paper Reproduction
+
+The canonical main-method launcher uses renderer scale 1 for training and scale
+2 for evaluation over the 13 reported scenes:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 bash bash_scripts/run_all_bvi_paper_1_2_local.sh \
+  bvi_main_1_2 <dataset_root>
+```
+
+See `CLI.md` for the candidate-selection and query-granularity ablations, the
+fixed-mesh absolute-appearance control, and opt-in cost reporting.

@@ -9,7 +9,7 @@ import torch
 from PIL import Image
 
 from arguments import ModelParams, NeTxParams, get_combined_args
-from diff_ntm_rasterization import NTMeshField, TextureQueryModes, _local_spatial_basis_from_barycentric
+from diff_ntm_rasterization import NTMeshField
 from scene.ntmesh_model import NTMeshModel
 from utils.system_utils import mkdir_p
 
@@ -176,14 +176,10 @@ def main():
     residual_sh_pixels = []
     residual_sh_values = []
 
-    local_basis_count = triangles.local_basis_count
-    angular_coeff_count = (triangles.residual_sh_degree + 1) ** 2
     field = NTMeshField(0, triangles.hash_grid_settings, triangles.mlp_settings)
     grid = triangles.grid.detach()
     weights = triangles.weights.detach()
     biases = triangles.biases.detach()
-    anchor_thresholds = torch.zeros(4, device=device)
-    anchor_mask = torch.ones(4, dtype=torch.bool, device=device)
 
     print(f"Baking {num_faces} faces into a {atlas_size}x{atlas_size} atlas...")
 
@@ -206,41 +202,15 @@ def main():
         base_dc = base_coeff[:, 0, :]
         base_rgb = torch.clamp(SH_C0 * base_dc + 0.5, 0.0, 1.0)
 
-        if triangles.texture_query_mode == TextureQueryModes.SparseSeparable:
-            centroid = tri_verts.mean(dim=0, keepdim=True)
-            anchors = torch.cat((tri_verts, centroid), dim=0).detach()
-            mlp_vals = field(anchor_mask, anchors, anchor_thresholds, grid, weights, biases).to(torch.float32)
-            mlp_vals = torch.clamp(mlp_vals, min=-10.0, max=10.0)
-            required_dim = local_basis_count * angular_coeff_count * 3
-            residual_coeff = mlp_vals[:, :required_dim].reshape(4, local_basis_count, angular_coeff_count, 3)
-
-            b0 = local_bary_torch[:, 0:1, None, None]
-            b1 = local_bary_torch[:, 1:2, None, None]
-            b2 = local_bary_torch[:, 2:3, None, None]
-            bubble = (27.0 * b0 * b1 * b2).clamp(0.0, 1.0)
-            pixel_coeff = (
-                b0 * residual_coeff[0:1]
-                + b1 * residual_coeff[1:2]
-                + b2 * residual_coeff[2:3]
-                + bubble * residual_coeff[3:4]
-            )
-            basis = _local_spatial_basis_from_barycentric(
-                local_bary_torch[:, 0],
-                local_bary_torch[:, 1],
-                local_basis_count,
-            )
-            sh_coeff = torch.sum(pixel_coeff * basis[:, :, None, None], dim=1)
-            residual_rgb = SH_C0 * sh_coeff[:, 0, :]
-        else:
-            xyz = (
-                local_bary_torch[:, 0:1] * tri_verts[0:1]
-                + local_bary_torch[:, 1:2] * tri_verts[1:2]
-                + local_bary_torch[:, 2:3] * tri_verts[2:3]
-            ).detach()
-            thresholds = torch.zeros(xyz.shape[0], device=device)
-            masks = torch.ones(xyz.shape[0], dtype=torch.bool, device=device)
-            mlp_vals = field(masks, xyz, thresholds, grid, weights, biases).to(torch.float32)
-            residual_rgb = SH_C0 * mlp_vals[:, :3]
+        xyz = (
+            local_bary_torch[:, 0:1] * tri_verts[0:1]
+            + local_bary_torch[:, 1:2] * tri_verts[1:2]
+            + local_bary_torch[:, 2:3] * tri_verts[2:3]
+        ).detach()
+        thresholds = torch.zeros(xyz.shape[0], device=device)
+        masks = torch.ones(xyz.shape[0], dtype=torch.bool, device=device)
+        mlp_vals = field(masks, xyz, thresholds, grid, weights, biases).to(torch.float32)
+        residual_rgb = SH_C0 * mlp_vals[:, :3]
         combined_rgb = torch.clamp(base_rgb + residual_rgb, 0.0, 1.0)
 
         px = local_pixels[:, 0].astype(np.int32) + x0
@@ -285,8 +255,6 @@ def main():
             os.path.join(out_dir, "residual_sh_coeffs.npz"),
             pixel_rc=np.concatenate(residual_sh_pixels, axis=0),
             coeffs=np.concatenate(residual_sh_values, axis=0),
-            local_basis_count=local_basis_count,
-            residual_sh_degree=triangles.residual_sh_degree,
         )
 
     export_metadata(

@@ -94,8 +94,6 @@ class NeTxParams(ParamGroup):
         self.mlp_input_bias = 0.0
         self.num_layers = 2
         self.texture_query_mode = "dense"
-        self.local_basis_count = 4
-        self.residual_sh_degree = 1
         super().__init__(parser, "Nexel Parameters", sentinel)
 
 class PipelineParams(ParamGroup):
@@ -104,12 +102,12 @@ class PipelineParams(ParamGroup):
         self.compute_cov3D_python = False
         self.depth_ratio = 1.0
         self.debug = False
-        self.render_upsample_cap = 0
+        self.render_scale = 0
         self.grid_threshold_factor = 1.0
         self.no_texture_clamp = False
         self.no_texture_antialiasing = False
-        self.texture_upsample_cap = 0
         self.texture_candidate_mode = "max_alpha_transmittance"
+        self.log_runtime_summary = False
         self.bool_settings = 0
         self.override_settings = -1        
         

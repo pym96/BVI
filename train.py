@@ -30,6 +30,7 @@ from utils.general_utils import safe_state, get_expon_lr_func
 import uuid
 from tqdm import tqdm
 from utils.image_utils import psnr
+from utils.summary_utils import bytes_to_mib, write_training_runtime_summary
 from argparse import ArgumentParser, Namespace
 from arguments import ModelParams, PipelineParams, OptimizationParams, NeTxParams, update_indoor
 try:
@@ -85,15 +86,6 @@ def resize_like(image, target):
         align_corners=False,
     ).squeeze(0)
 
-def format_wall_clock_duration(total_seconds):
-    hours = int(total_seconds // 3600)
-    minutes = int((total_seconds % 3600) // 60)
-    seconds = total_seconds - hours * 3600 - minutes * 60
-    return f"{hours}h {minutes}m {seconds:.2f}s"
-
-def bytes_to_mib(num_bytes):
-    return num_bytes / (1024.0 * 1024.0)
-
 def cuda_memory_stats(device=None):
     if not torch.cuda.is_available():
         return {
@@ -135,7 +127,8 @@ def training(
     from diff_ntm_rasterization import RenderFlags
     show_base    = render_flag is None or (render_flag & RenderFlags.VisualizeBase) != 0
     show_texture = render_flag is None or (render_flag & RenderFlags.VisualizeTexture) != 0
-    residual_only_mode = show_texture and not show_base
+    if not show_base:
+        raise ValueError("Training render modes must include the base path.")
     texture_loss_target = getattr(opt, "texture_loss_target", "auto")
     if texture_loss_target == "final":
         texture_loss_target = "image_only"
@@ -165,9 +158,6 @@ def training(
         (model_params, first_iter) = torch.load(checkpoint)
         triangles.restore(model_params, opt)
 
-    if not show_base:
-        # Texture-only: freeze SH feature parameters
-        frozen_group_names.update(("f_dc", "f_rest"))
     if not show_texture:
         # Base-only: freeze hash grid and MLP parameters
         frozen_group_names.update(("hash_grid", "mlp"))
@@ -409,11 +399,7 @@ def training(
             final_loss += Lgrid
             Lgrid = Lgrid.item()
         final_loss_is_finite = torch.all(torch.isfinite(final_loss)).item()
-        if not final_loss_is_finite:
-            if residual_only_mode:
-                print(f"[Iter {iteration}] Non-finite final_loss in residual_only mode; skipping backward/update.")
-                continue
-            assert final_loss_is_finite
+        assert final_loss_is_finite
         
         final_loss.backward()
 
@@ -574,42 +560,30 @@ def training(
         enforce_render_mode_param_state(triangles, frozen_group_names)
         scene.save(opt.iterations)
 
-    total_wall_seconds = time.perf_counter() - training_wall_start
-    avg_wall_seconds = total_wall_seconds / executed_iterations if executed_iterations > 0 else 0.0
-    formatted_total_time = format_wall_clock_duration(total_wall_seconds)
-    memory_stats = cuda_memory_stats()
-    summary_line = (
-        f"[train.py] wall-clock training time: {formatted_total_time} total, "
-        f"{avg_wall_seconds:.4f}s/iter over {executed_iterations} iterations"
-    )
-    summary_path = os.path.join(dataset.model_path, "training_time_summary.txt")
-    with open(summary_path, "w", encoding="utf-8") as summary_file:
-        summary_file.write(summary_line + "\n")
-        summary_file.write(f"total_wall_seconds={total_wall_seconds:.6f}\n")
-        summary_file.write(f"avg_wall_seconds_per_iter={avg_wall_seconds:.6f}\n")
-        summary_file.write(f"executed_iterations={executed_iterations}\n")
-        summary_file.write(f"current_allocated_bytes={memory_stats['current_allocated_bytes']}\n")
-        summary_file.write(f"peak_allocated_bytes={memory_stats['peak_allocated_bytes']}\n")
-        summary_file.write(f"current_reserved_bytes={memory_stats['current_reserved_bytes']}\n")
-        summary_file.write(f"peak_reserved_bytes={memory_stats['peak_reserved_bytes']}\n")
-        summary_file.write(f"current_allocated_mib={bytes_to_mib(memory_stats['current_allocated_bytes']):.3f}\n")
-        summary_file.write(f"peak_allocated_mib={bytes_to_mib(memory_stats['peak_allocated_bytes']):.3f}\n")
-        summary_file.write(f"current_reserved_mib={bytes_to_mib(memory_stats['current_reserved_bytes']):.3f}\n")
-        summary_file.write(f"peak_reserved_mib={bytes_to_mib(memory_stats['peak_reserved_bytes']):.3f}\n")
-
-    if tb_writer:
-        tb_writer.add_scalar("train_wall_time/total_seconds", total_wall_seconds, opt.iterations)
-        tb_writer.add_scalar("train_wall_time/avg_seconds_per_iter", avg_wall_seconds, opt.iterations)
-        tb_writer.add_scalar("train_cuda_memory/peak_allocated_mib", bytes_to_mib(memory_stats["peak_allocated_bytes"]), opt.iterations)
-        tb_writer.add_scalar("train_cuda_memory/peak_reserved_mib", bytes_to_mib(memory_stats["peak_reserved_bytes"]), opt.iterations)
-
     print("Training is done")
-    print(summary_line)
-    print(
-        "[train.py] peak CUDA memory: "
-        f"{bytes_to_mib(memory_stats['peak_allocated_bytes']):.1f} MiB allocated, "
-        f"{bytes_to_mib(memory_stats['peak_reserved_bytes']):.1f} MiB reserved"
-    )
+    if getattr(pipe, "log_runtime_summary", False):
+        total_wall_seconds = time.perf_counter() - training_wall_start
+        avg_wall_seconds = total_wall_seconds / executed_iterations if executed_iterations > 0 else 0.0
+        memory_stats = cuda_memory_stats()
+        summary_line = write_training_runtime_summary(
+            os.path.join(dataset.model_path, "training_time_summary.txt"),
+            total_wall_seconds,
+            executed_iterations,
+            memory_stats,
+        )
+
+        if tb_writer:
+            tb_writer.add_scalar("train_wall_time/total_seconds", total_wall_seconds, opt.iterations)
+            tb_writer.add_scalar("train_wall_time/avg_seconds_per_iter", avg_wall_seconds, opt.iterations)
+            tb_writer.add_scalar("train_cuda_memory/peak_allocated_mib", bytes_to_mib(memory_stats["peak_allocated_bytes"]), opt.iterations)
+            tb_writer.add_scalar("train_cuda_memory/peak_reserved_mib", bytes_to_mib(memory_stats["peak_reserved_bytes"]), opt.iterations)
+
+        print(summary_line)
+        print(
+            "[train.py] peak CUDA memory: "
+            f"{bytes_to_mib(memory_stats['peak_allocated_bytes']):.1f} MiB allocated, "
+            f"{bytes_to_mib(memory_stats['peak_reserved_bytes']):.1f} MiB reserved"
+        )
 
 
 def training_report(tb_writer, scene_name, iteration, loss_dict, loss_fn, elapsed, testing_iterations, scene, renderFunc, renderArgs, lpips_fn, render_flag=None):
@@ -714,8 +688,8 @@ if __name__ == "__main__":
     parser.add_argument("--use_sparse_adam", action="store_true", default=True)
     parser.add_argument("--indoor", action="store_true", default=False)
     parser.add_argument("--render_mode", type=str, default="combined",
-                        choices=["combined", "residual_only", "base_only"],
-                        help="Ablation render mode: 'combined' (base+residual), 'residual_only', or 'base_only'")
+                        choices=["combined", "base_only"],
+                        help="Render mode: 'combined' (base+residual) or 'base_only'.")
 
     args = parser.parse_args(sys.argv[1:])
     args.render_mode = normalize_render_mode(args.render_mode)
@@ -740,7 +714,6 @@ if __name__ == "__main__":
     from diff_ntm_rasterization import RenderFlags
     RENDER_MODE_MAP = {
         "combined":     RenderFlags.VisualizeBaseAndTexture,
-        "residual_only": RenderFlags.VisualizeTextureOnly,
         "base_only":    RenderFlags.VisualizeBase,
     }
     render_flag = RENDER_MODE_MAP[args.render_mode]
