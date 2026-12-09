@@ -708,6 +708,19 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def check_control_build(name, scenes, python_bin):
+    if name not in {"replacement", "affine_on"}:
+        return
+    variants = {"affine-guarded" if name == "replacement" and s.name in {"stump", "truck"} else "affine" for s in scenes}
+    if len(variants) != 1:
+        raise ConfigError("Run stump/truck separately from the other replacement scenes; see docs/reproduction.md")
+    expected = variants.pop()
+    cmd = [python_bin, "-c", "from diff_ntm_rasterization import _C; print(_C.address_variant)"]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode or result.stdout.strip().splitlines()[-1:] != [expected]:
+        raise ConfigError(f"{name} requires 'bash compile.sh {expected}' in the selected Python environment")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -740,6 +753,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 source_run_root=source_run_root,
                 allow_missing=args.allow_missing_scenes,
             )
+        if not args.dry_run and scenes and any(stage != "metrics" for stage in stages):
+            check_control_build(args.experiment, scenes, args.python_bin)
         plan = build_plan(
             python_bin=args.python_bin,
             scenes=scenes,

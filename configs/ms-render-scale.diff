@@ -1,0 +1,66 @@
+diff --git a/render.py b/render.py
+index f2b9526..ea64502 100644
+--- a/render.py
++++ b/render.py
+@@ -33,20 +33,45 @@ from triangle_renderer import TriangleModel
+ def render_set(model_path, name, iteration, views, triangles, pipeline, background):
+     render_path = os.path.join(model_path, name, "ours_{}".format(iteration), "renders")
+     gts_path = os.path.join(model_path, name, "ours_{}".format(iteration), "gt")
++    method_path = os.path.join(model_path, name, "ours_{}".format(iteration))
+ 
+     makedirs(render_path, exist_ok=True)
+     makedirs(gts_path, exist_ok=True)
+ 
++    total_render_ms = 0.0
+     for idx, view in enumerate(tqdm(views, desc="Rendering progress")):
++        start_event = torch.cuda.Event(enable_timing=True)
++        end_event = torch.cuda.Event(enable_timing=True)
++        start_event.record()
+         rendering = render(view, triangles, pipeline, background)["render"]
++        end_event.record()
++        torch.cuda.synchronize()
++        total_render_ms += start_event.elapsed_time(end_event)
+         gt = view.original_image[0:3, :, :]
+         torchvision.utils.save_image(rendering, os.path.join(render_path, '{0:05d}'.format(idx) + ".png"))
+         torchvision.utils.save_image(gt, os.path.join(gts_path, '{0:05d}'.format(idx) + ".png"))
+ 
+-def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParams, skip_train : bool, skip_test : bool):
++    if len(views) > 0 and total_render_ms > 0:
++        avg_render_ms = total_render_ms / len(views)
++        fps = 1000.0 / avg_render_ms
++        summary_line = f"[render.py] {name} split render-only timing: {avg_render_ms:.3f} ms/view, {fps:.2f} FPS"
++        summary_path = os.path.join(method_path, "render_time_summary.txt")
++        with open(summary_path, "w", encoding="utf-8") as summary_file:
++            summary_file.write(summary_line + "\n")
++            summary_file.write(f"split={name}\n")
++            summary_file.write(f"num_views={len(views)}\n")
++            summary_file.write(f"render_scaling={triangles.scaling}\n")
++            summary_file.write(f"total_render_ms={total_render_ms:.6f}\n")
++            summary_file.write(f"avg_render_ms_per_view={avg_render_ms:.6f}\n")
++            summary_file.write(f"fps={fps:.6f}\n")
++        print(summary_line)
++    else:
++        print(f"[render.py] {name} split render-only timing unavailable.")
++
++def render_sets(dataset : ModelParams, iteration : int, pipeline : PipelineParams, skip_train : bool, skip_test : bool, render_scaling: int):
+     with torch.no_grad():
+         triangles = TriangleModel(dataset.sh_degree)
+-        triangles.scaling = 4
++        triangles.scaling = render_scaling
+         scene = Scene(args=dataset,
+                   triangles=triangles,
+                   init_opacity=None,
+@@ -72,10 +97,11 @@ if __name__ == "__main__":
+     parser.add_argument("--skip_train", action="store_true")
+     parser.add_argument("--skip_test", action="store_true")
+     parser.add_argument("--quiet", action="store_true")
++    parser.add_argument("--render_scaling", default=1, type=int)
+     args = get_combined_args(parser)
+     print("Rendering " + args.model_path)
+ 
+     # Initialize system state (RNG)
+     safe_state(args.quiet)
+ 
+-    render_sets(model.extract(args), args.iteration, pipeline.extract(args), args.skip_train, args.skip_test)
+\ No newline at end of file
++    render_sets(model.extract(args), args.iteration, pipeline.extract(args), args.skip_train, args.skip_test, args.render_scaling)

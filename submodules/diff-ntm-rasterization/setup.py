@@ -23,6 +23,7 @@ setup(
                 "ext.cpp"
             ],
             include_dirs=[glm_path],
+            define_macros=[("BVI_NATIVE_VARIANT", str(("affine", "perspective", "affine-guarded").index(os.environ.get("BVI_NATIVE_VARIANT", "affine"))))],
             extra_compile_args={
                 "nvcc": ["--use_fast_math"]
             }

@@ -31,12 +31,12 @@ Python uses 4-space indentation, `snake_case` functions and variables, and expli
 
 ## Testing Guidelines
 
-There is no root test runner. Validate changes with the smallest train/render command that exercises the touched path, then run a full render when color behavior changes. For CUDA or binding edits, rebuild with `bash compile.sh` before running Python commands. Name any new tests `test_*.py` and place them near the code they cover if a test structure is introduced.
+Run `python -m unittest discover -s tests -v` for CPU contracts. For CUDA or binding edits, rebuild with `bash compile.sh` and run the affected train/render protocol on a GPU. Store new CPU checks in `tests/test_*.py`.
 
 ## Commit & Pull Request Guidelines
 
-This directory has no local Git history. Use concise, imperative commit messages in the parent workflow, scoped to the component, such as `fix(render): skip base color in neural texture mode`. PR descriptions should include the render mode tested, dataset path or scene used, commands run, and before/after images or metrics when visual output changes.
+Use concise commits scoped to the component. PR descriptions should identify the render mode, scene, commands run, and before/after images or metrics when visual output changes.
 
 ## Agent-Specific Instructions
 
-Follow `TODO.md` for current priorities. Compare behavior against `../mesh-splatting/` when implementing NTM render behavior. Do not modify memory allocation logic in any `.cu` file without explicit user approval. Avoid touching sibling `ntm-splatting-refactor-*` directories unless the task explicitly names them.
+Use the public experiment catalog and reproduction guide for the paper protocols. Do not modify memory allocation logic in any `.cu` file without explicit user approval.

@@ -1,0 +1,115 @@
+--- a/cuda_rasterizer/forward.cu
++++ b/cuda_rasterizer/forward.cu
+@@ -438,6 +438,7 @@
+      const float* __restrict__ depths,
+      const float2* __restrict__ phi_center,
+      const float2* __restrict__ p_image,
++     const float* __restrict__ p_w,
+      float* __restrict__ final_T,
+      uint32_t* __restrict__ n_contrib,
+      const float* __restrict__ bg_color,
+@@ -647,11 +648,29 @@
+ 			 float wB = b0;    // vertex1
+ 			 float wC = b1;    // vertex2
+ 
++			 // Perspective-correct the screen-space barycentrics for texture
++			 // addressing. p_w stores 1 / clip.w for each triangle corner.
++			 float qA = wA * p_w[aux];
++			 float qB = wB * p_w[aux + 1];
++			 float qC = wC * p_w[aux + 2];
++			 float qNorm = qA + qB + qC;
++			 if (fabsf(qNorm) > 1e-8f) {
++				 float invQNorm = 1.0f / qNorm;
++				 qA *= invQNorm;
++				 qB *= invQNorm;
++				 qC *= invQNorm;
++			 }
++			 else {
++				 // Preserve the inherited affine address for degenerate inputs.
++				 qA = wA;
++				 qB = wB;
++				 qC = wC;
++			 }
+ 
+ 			 if (TEXTURE_LIMIT > 0) {
+-                float current_depth = wA * vertex_depth[vertex_idx0] + 
+-                                      wB * vertex_depth[vertex_idx1] + 
+-                                      wC * vertex_depth[vertex_idx2];
++				float current_depth = qA * vertex_depth[vertex_idx0]
++					+ qB * vertex_depth[vertex_idx1]
++					+ qC * vertex_depth[vertex_idx2];
+ 				float texture_selection_score = blending_weight;
+ 				if (texture_candidate_mode == CandidateMaxAlpha) {
+ 					texture_selection_score = alpha;
+@@ -668,8 +687,8 @@
+                         texture_weight_buffer[ki] = blending_weight;
+                         texture_depth_buffer[ki] = current_depth;
+                         texture_score_buffer[ki] = texture_selection_score;
+-                        texture_bary_b0_buffer[ki] = wA;
+-                        texture_bary_b1_buffer[ki] = wB;
++                        texture_bary_b0_buffer[ki] = qA;
++                        texture_bary_b1_buffer[ki] = qB;
+                         inserted = true;
+                         break;
+                     }
+@@ -703,8 +722,8 @@
+                         texture_weight_buffer[TEXTURE_LIMIT-1] = blending_weight;
+                         texture_depth_buffer[TEXTURE_LIMIT-1] = current_depth;
+                         texture_score_buffer[TEXTURE_LIMIT-1] = texture_selection_score;
+-                        texture_bary_b0_buffer[TEXTURE_LIMIT-1] = wA;
+-                        texture_bary_b1_buffer[TEXTURE_LIMIT-1] = wB;
++                        texture_bary_b0_buffer[TEXTURE_LIMIT-1] = qA;
++                        texture_bary_b1_buffer[TEXTURE_LIMIT-1] = qB;
+                     }
+                 }
+             }
+@@ -806,6 +825,7 @@
+ 		 const float* depths,
+ 		 const float2* phi_center,
+ 		 const float2* p_image,
++		 const float* p_w,
+ 		 float* final_T,
+ 		 uint32_t* n_contrib,
+ 		 const float* bg_color,
+@@ -837,6 +857,7 @@
+ 		 depths,														\
+ 		 phi_center,													\
+ 		 p_image,														\
++		 p_w,														\
+ 		 final_T,														\
+ 		 n_contrib,														\
+ 		 bg_color,														\	
+--- a/cuda_rasterizer/forward.h
++++ b/cuda_rasterizer/forward.h
+@@ -36,9 +36,10 @@
+ 			None              = 0,
+ 			VisualizeGeometry = 1 << 0,  // Only mesh geometry, no color
+ 			VisualizeBase = 1 << 1, // Only base map
+-				VisualizeTexture  = 1 << 2,  // Add neural texture contribution
+-				VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture
+-			};
++			VisualizeTexture  = 1 << 2,  // Only neural texture
++			VisualizeBaseAndTexture = VisualizeBase | VisualizeTexture,
++			VisualizeTextureOnly = VisualizeTexture
++		};
+ 
+ 	 // Perform initial steps for each Triangle prior to rasterization.
+ 	 void preprocess(int P, int D, int M,
+@@ -99,6 +100,7 @@
+ 		 const float* depths,
+ 		 const float2* phi_center,
+ 		 const float2* p_image,
++		 const float* p_w,
+ 		 float* final_T,
+ 		 uint32_t* n_contrib,
+ 		 const float* bg_color,
+--- a/cuda_rasterizer/rasterizer_impl.cu
++++ b/cuda_rasterizer/rasterizer_impl.cu
+@@ -388,6 +388,7 @@
+ 		 geomState.depths,
+ 		 geomState.phi_center,
+ 		 geomState.p_image,
++		 geomState.p_w,
+ 		 imgState.accum_alpha,
+ 		 imgState.n_contrib,
+ 		 background,

@@ -74,7 +74,7 @@ def resolve_render_texture_query_mode_override(args):
         return args.texture_query_mode
     return "checkpoint"
 
-def render_set(model_path, name, iteration, views, triangles, pipeline, background, render_flag, render_tag=""):
+def render_set(model_path, name, iteration, views, triangles, pipeline, background, render_flag, render_tag="", component_view=None):
     method_name = "ours_{}".format(iteration)
     if render_tag:
         method_name = f"{method_name}_{render_tag}"
@@ -94,6 +94,8 @@ def render_set(model_path, name, iteration, views, triangles, pipeline, backgrou
             "valid_sample_count": 0,
             "unique_triangle_count": 0,
         }
+    if component_view is not None and (not 0 <= component_view < len(views) or render_flag != RENDER_MODE_MAP["combined"] or triangles.appearance_composition != "residual"):
+        raise ValueError("Choose an existing view of an additive combined checkpoint for component export")
     for idx, view in enumerate(tqdm(views, desc="Rendering progress")):
         if log_runtime_summary:
             start_event = torch.cuda.Event(enable_timing=True)
@@ -115,6 +117,14 @@ def render_set(model_path, name, iteration, views, triangles, pipeline, backgrou
             query_stats = summarize_texture_queries(render_pkg)
             for key, value in query_stats.items():
                 query_totals[key] += value
+        if idx == component_view:
+            import numpy as np
+            from torch.nn.functional import interpolate
+            def resolved(key):
+                return interpolate(render_pkg[key][None], size=rendering.shape[-2:], mode="area")[0].float().cpu().numpy()
+            np.savez_compressed(os.path.join(method_path, f"components_{idx:05d}.npz"),
+                                base=resolved("out_no_texture"), residual=resolved("out_texture"),
+                                camera=view.image_name)
         gt = view.original_image[0:3, :, :]
         torchvision.utils.save_image(rendering, os.path.join(render_path, '{0:05d}'.format(idx) + ".png"))
         torchvision.utils.save_image(gt, os.path.join(gts_path, '{0:05d}'.format(idx) + ".png"))
@@ -153,6 +163,7 @@ def render_sets(
     render_mode : str,
     render_texture_query_mode_override : str,
     render_tag : str,
+    component_view=None,
 ):
     with torch.no_grad():
         render_mode = normalize_render_mode(render_mode)
@@ -191,7 +202,7 @@ def render_sets(
              render_set(dataset.model_path, "train", scene.loaded_iter, scene.getTrainCameras(), triangles, pipeline, background, render_flag, render_tag)
 
         if not skip_test:
-             render_set(dataset.model_path, "test", scene.loaded_iter, scene.getTestCameras(), triangles, pipeline, background, render_flag, render_tag)
+             render_set(dataset.model_path, "test", scene.loaded_iter, scene.getTestCameras(), triangles, pipeline, background, render_flag, render_tag, component_view)
 
 if __name__ == "__main__":
     # Set up command line argument parser
@@ -218,6 +229,7 @@ if __name__ == "__main__":
         default="",
         help="Optional suffix appended to the output method folder, e.g. ours_30000_base_only_r2.",
     )
+    parser.add_argument("--component-view", type=int, help="Save float RGB base/residual for this held-out view index")
     args = get_combined_args(parser)
     print("Rendering " + args.model_path)
 
@@ -234,4 +246,5 @@ if __name__ == "__main__":
         args.render_mode,
         resolve_render_texture_query_mode_override(args),
         args.render_tag,
+        args.component_view,
     )

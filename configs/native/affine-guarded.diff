@@ -1,0 +1,18 @@
+--- a/cuda_rasterizer/forward.cu
++++ b/cuda_rasterizer/forward.cu
+@@ -305,6 +305,15 @@
+ 	float2 A1 = p_image[cumsum_for_triangle + 0];
+ 	float2 B1 = p_image[cumsum_for_triangle + 1];
+ 	float2 C1 = p_image[cumsum_for_triangle + 2];
++
++	// A zero projected area has no defined barycentric address or edge
++	// normalization. Keep the existing culled state (radius/tiles/scaling=0)
++	// before either forward or backward can evaluate those divisions.
++	const float signed_area2 = (B1.x - A1.x) * (C1.y - A1.y)
++		- (B1.y - A1.y) * (C1.x - A1.x);
++	if (!isfinite(signed_area2) || signed_area2 == 0.0f) {
++		return;
++	}
+ 	
+ 
+ 	// Compute side lengths (opposite each vertex)

@@ -88,6 +88,9 @@
         "1",
         "--texture_candidate_mode",
         "max_alpha_transmittance"
+      ],
+      "render_args": [
+        "--log_runtime_summary"
       ]
     },
     "ab1_sparse_anchor_render": {
@@ -103,7 +106,14 @@
         "--texture_candidate_mode",
         "max_alpha_transmittance",
         "--texture_limit",
-        "1"
+        "1",
+        "--log_runtime_summary"
+      ],
+      "metrics_args": [
+        "--results_name",
+        "sparse_anchor_results.json",
+        "--per_view_name",
+        "sparse_anchor_per_view.json"
       ]
     },
     "ab2_nearest_depth_k1": {
@@ -152,6 +162,91 @@
     },
     "fixed_mesh_absolute": {
       "profile": "fixed_mesh_absolute_1_2"
+    },
+    "shared_image": {
+      "workflow": "bvi",
+      "render_mode": "combined",
+      "iteration": 30000,
+      "train_scale": 1,
+      "render_scale": 2,
+      "stages": [
+        "train",
+        "render",
+        "metrics"
+      ],
+      "train_args": [
+        "--texture_loss_target",
+        "image_only",
+        "--image_loss_weight",
+        "1"
+      ]
+    },
+    "branch_gt": {
+      "workflow": "bvi",
+      "render_mode": "combined",
+      "iteration": 30000,
+      "train_scale": 1,
+      "render_scale": 2,
+      "stages": [
+        "train",
+        "render",
+        "metrics"
+      ],
+      "train_args": [
+        "--texture_loss_target",
+        "gt",
+        "--image_loss_weight",
+        "1"
+      ]
+    },
+    "replacement": {
+      "workflow": "bvi",
+      "render_mode": "combined",
+      "iteration": 30000,
+      "train_scale": 1,
+      "render_scale": 2,
+      "stages": [
+        "train",
+        "render",
+        "metrics"
+      ],
+      "train_args": [
+        "--texture_loss_target",
+        "image_only",
+        "--image_loss_weight",
+        "1",
+        "--appearance_composition",
+        "local_replacement"
+      ]
+    },
+    "field_off": {
+      "profile": "bvi_residual_1_2",
+      "render_mode": "base_only",
+      "render_tag": "field_off",
+      "stages": [
+        "render",
+        "metrics"
+      ],
+      "metrics_args": [
+        "--results_name",
+        "field_off_results.json",
+        "--per_view_name",
+        "field_off_per_view.json"
+      ]
+    },
+    "affine_on": {
+      "profile": "bvi_residual_1_2",
+      "render_tag": "affine_on",
+      "stages": [
+        "render",
+        "metrics"
+      ],
+      "metrics_args": [
+        "--results_name",
+        "affine_on_results.json",
+        "--per_view_name",
+        "affine_on_per_view.json"
+      ]
     }
   }
 }

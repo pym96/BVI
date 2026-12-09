@@ -94,6 +94,7 @@ class NeTxParams(ParamGroup):
         self.mlp_input_bias = 0.0
         self.num_layers = 2
         self.texture_query_mode = "dense"
+        self.appearance_composition = "residual"
         super().__init__(parser, "Nexel Parameters", sentinel)
 
 class PipelineParams(ParamGroup):

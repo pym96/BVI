@@ -10,6 +10,8 @@
 
 // Namespace settings
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+  const char* variants[] = {"affine", "perspective", "affine-guarded"};
+  m.attr("address_variant") = variants[BVI_NATIVE_VARIANT];
     // Rasterize forward
     m.def("rasterize_triangles", &triangle_rasterization::RasterizeTrianglesCUDA);
     // Rasterzie backward

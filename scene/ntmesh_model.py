@@ -186,6 +186,8 @@ class NTMeshModel:
         self.active_texture_sh_degree = 0
         self.texture_limit = next_settings.texture_limit if enable_neural_texture else 0
         self.neural_texture_enabled = enable_neural_texture
+        from utils.appearance_composition import validate_composition
+        self.appearance_composition = validate_composition(getattr(next_settings, "appearance_composition", "residual"))
         texture_query_mode = getattr(next_settings, "texture_query_mode", "dense")
         if texture_query_mode == "dense":
             self.texture_query_mode = TextureQueryModes.Dense
@@ -455,6 +457,7 @@ class NTMeshModel:
         
         # Neural Texture params
         point_cloud_state_dict["neural_texture_enabled"] = self.neural_texture_enabled
+        point_cloud_state_dict["appearance_composition"] = self.appearance_composition
         point_cloud_state_dict["texture_query_mode"] = self.texture_query_mode
         if self.neural_texture_enabled:
             point_cloud_state_dict["grid"] = self.grid
@@ -481,6 +484,7 @@ class NTMeshModel:
         # Neural Texture params
         state_neural_texture_enabled = state.get("neural_texture_enabled", "grid" in state)
         self.neural_texture_enabled = bool(self.neural_texture_enabled and state_neural_texture_enabled)
+        self.appearance_composition = state.get("appearance_composition", "residual")
         self.texture_query_mode = state.get("texture_query_mode", self.texture_query_mode)
         if self.texture_query_mode not in (TextureQueryModes.Dense, TextureQueryModes.Centroid, TextureQueryModes.SparseAnchor):
             raise ValueError("Unsupported checkpoint texture_query_mode for this clean build.")

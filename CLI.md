@@ -1,4 +1,6 @@
-# NTM Splatting Experiment CLI
+# BVI experiment CLI
+
+Start with the [one-scene quickstart](README.md) or the [paper-to-command map](docs/reproduction.md).
 
 `tools/run_experiment.py` is the single orchestration interface for training,
 rendering, and metrics. Dataset layout and experiment protocol are separate
@@ -70,6 +72,9 @@ The bundled catalog contains:
 | `ab2_max_alpha_transmittance_k1` | Maximum-contribution carrier | train, render, metrics |
 | `ab2_max_alpha_transmittance_k2` | Top-2 contribution carrier | train, render, metrics |
 | `fixed_mesh_absolute` | Absolute neural appearance on a frozen BVI mesh | train, render, metrics |
+| `shared_image`, `branch_gt` | Shared-only and direct branch-target controls | train, render, metrics |
+| `replacement` | Joint local replacement, scene-specific affine build | train, render, metrics |
+| `field_off`, `affine_on` | Evaluate stored checkpoint, leaving main scores untouched | render, metrics |
 
 Run any trainable ablation by changing only the experiment name and run root:
 

@@ -136,7 +136,7 @@ def readColmapCameras(cam_extrinsics, cam_intrinsics, depths_params, images_fold
             depth_params = depths_params[key_no_ext]
         else:
             if depths_params is not None:
-                print("\n", key, "not found in depths_params")
+                print("\n", key_no_ext, "not found in depths_params")
 
         # depth png path
         if os.path.isdir(depths_folder):
@@ -146,7 +146,7 @@ def readColmapCameras(cam_extrinsics, cam_intrinsics, depths_params, images_fold
 
         # normal map (unchanged)
         normal_dir  = images_folder.replace("images", "normals")
-        os.makedirs(normal_dir, exist_ok=True)
+        # Prepared datasets may be read-only; missing normals are optional.
         normal_path = os.path.join(normal_dir, image_name + ".png")
         normal = None
         if os.path.exists(normal_path):

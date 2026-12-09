@@ -1,7 +1,7 @@
 torch==2.7.1 
 torchvision==0.22.1
 setuptools==80.10.2
-lpips
+lpips==0.1.4
 plyfile
 mediapy
 opencv-python

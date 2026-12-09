@@ -243,6 +243,16 @@ def render(
     # rendered_image is out_colors = out_color(base map) + out_texture(neural map)   
     rendered_image, radii, scaling, out_others, max_blending, was_rendered, extra_info = outputs
     
+    if pc.appearance_composition == "local_replacement" and show_texture:
+        from diff_ntm_rasterization import _C
+        from utils.appearance_composition import selected_affine_base, vertex_rgb
+        if _C.address_variant not in ("affine", "affine-guarded") or effective_texture_limit != 1 or pc.texture_query_mode != 0:
+            raise ValueError("Joint replacement requires an affine build and dense K=1.")
+        rendered_image = rendered_image - selected_affine_base(
+            triangles_indices, vertex_rgb(pc, viewpoint_camera, detach_geometry=True),
+            extra_info["texture_ids"], extra_info["texture_weights"], extra_info["texture_barys"], H, W,
+        )
+
     radii = radii[:vertex_index]
     scaling = scaling[:vertex_index]
     max_blending = max_blending[:vertex_index]

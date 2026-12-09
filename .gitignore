@@ -46,3 +46,6 @@ build/
 .DS_Store
 .vscode/
 .idea/
+*.egg-info/
+.venv/
+data/
