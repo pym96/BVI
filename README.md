@@ -2,6 +2,8 @@
 
 **AAAI-27** | Jiaxiang Pan, Ting Wu, Jianan Fu, Xin Ai, Rui Yang, Xiaomao Li
 
+[Paper and appendix (arXiv)](https://arxiv.org/abs/2612.14535) · [Citation](#citation)
+
 BVI keeps the connected mesh and its visibility model. At each eligible rasterization sample, a small field predicts a view-dependent color correction on a visible triangle. The correction adds detail between vertices without adding vertices.
 
 [One-scene quickstart](#train-and-evaluate-one-scene) · [Paper experiment recipes](docs/reproduction.md) · [Per-scene results](reference/scene_metrics.csv) · [CLI reference](CLI.md)
@@ -77,6 +79,8 @@ Look in `outputs/bvi_main/bicycle/test/ours_30000/{renders,gt}/` for the images,
 ## Citation
 
 > Jiaxiang Pan, Ting Wu, Jianan Fu, Xin Ai, Rui Yang, and Xiaomao Li. Beyond Vertex Interpolation: Mesh-Coupled Residual Appearance for Novel View Synthesis. AAAI-27.
+
+[BibTeX from arXiv](https://arxiv.org/bibtex/2612.14535)
 
 ## Beyond the quickstart
 
