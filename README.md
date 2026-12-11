@@ -4,11 +4,9 @@
 
 [Paper + appendix](https://arxiv.org/abs/2612.14535) · [Benchmark results](#check-the-paper-numbers-first) · [Train on one scene](#train-and-evaluate-one-scene) · [BibTeX](#citation)
 
-Given a connected triangle mesh and a camera pose, BVI renders a novel view. Vertex colors provide the base image. To recover detail between vertices, BVI queries a small neural field on the triangle that contributes most to each eligible sample and adds a view-dependent color correction. The mesh still determines visibility.
+Given a connected triangle mesh and a camera pose, the mesh renderer produces a base image from vertex colors. **BVI adds detail between vertices:** at each eligible sample, it locates a point on the triangle with the largest compositing weight. A neural field predicts a color correction there for the current viewing direction. BVI weights that correction and adds it to the base image; the mesh still determines visibility.
 
-![Held-out views with magnified details, arranged left to right as ground truth, MiLo, MeshSplatting and BVI.](docs/bvi-comparison.jpg)
-
-*Figure 4 from the paper.* Compare the pavement and foliage in the bottom two rows: MeshSplatting and BVI use the same evaluation protocol. MiLo is shown for reference.
+![Figure 3: The mesh supplies the base image. Barycentric coordinates on the selected triangle locate a surface point; a hash encoder and MLP predict spherical harmonic coefficients there. Evaluating them for the viewing direction gives the residual used in the final image.](docs/bvi-pipeline.png)
 
 ## Check the paper numbers first
 
@@ -30,6 +28,10 @@ python3 tools/paper_results.py bvi_main --scene bicycle
 | BVI | 24.76 | 0.776 | 0.260 |
 
 Each row averages held-out views within each scene, then weights the 13 scenes equally. The command also prints the three dataset means used in main Table 1: Mip-NeRF 360 (9 scenes), Tanks and Temples (2), and Deep Blending (2). The single-scene example prints `bicycle  1  23.329  0.665  0.303` for BVI.
+
+![Held-out views with magnified details, arranged left to right as ground truth, MiLo, MeshSplatting and BVI.](docs/bvi-comparison.jpg)
+
+*Figure 4 from the paper.* Compare the pavement and foliage in the bottom two rows: MeshSplatting and BVI use the same evaluation protocol. MiLo is shown for reference.
 
 ## Install for training
 
