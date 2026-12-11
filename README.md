@@ -15,7 +15,7 @@ Given a connected triangle mesh and a camera pose, BVI renders a novel view. Ver
 Across 13 scenes, BVI reduces mean VGG-LPIPS from **0.329 to 0.260** relative to MeshSplatting at the same train/test rendering scales. To inspect the numbers, all you need is Git and Python 3.10+. The commands below read the [released per-scene scores](reference/scene_metrics.csv); they do not train, render, or recompute metrics from images.
 
 ```bash
-git clone --recursive https://github.com/pym96/BVI.git
+git clone https://github.com/pym96/BVI.git
 cd BVI
 for method in ms_4m_1_2 replacement bvi_main; do
   python3 tools/paper_results.py "$method"
@@ -36,6 +36,7 @@ Each row averages held-out views within each scene, then weights the 13 scenes e
 Use Linux, one NVIDIA GPU, a compatible NVIDIA driver, the CUDA toolkit (`nvcc`), a C++17 compiler, Git, and `patch`. Experiments used an A100 40 GB; this is a reference configuration, not a minimum VRAM claim. macOS and CPU-only hosts can check metrics and preview commands but cannot train or render. Do not launch training until the native import check passes.
 
 ```bash
+git submodule update --init --recursive
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip wheel ninja
@@ -83,11 +84,30 @@ python tools/run_experiment.py bvi_main --scene bicycle --dataset-root "$DATA" -
 python tools/paper_results.py bvi_main --scene bicycle --run-root "$OUT/bvi_main"
 ```
 
-Look in `outputs/bvi_main/bicycle/test/ours_30000/{renders,gt}/` for the images, `results.json` for means, and `per_view.json` for individual views. The last command reports **fresh minus archived** values. It does not treat a rounded match as proof of identical training. To run the full benchmark, omit `--scene bicycle` and use a fresh run root. Use `--stages render metrics` to evaluate existing per-scene checkpoints without retraining.
+Under `$OUT/bvi_main/bicycle/`, compare the first held-out view with its reference:
+
+| Path relative to the scene output | Contents |
+| --- | --- |
+| `test/ours_30000/renders/00000.png` | BVI rendering |
+| `test/ours_30000/gt/00000.png` | Ground-truth image for the same camera |
+| `per_view.json` | PSNR, SSIM and LPIPS keyed by image filename |
+| `results.json` | Mean scores over held-out views |
+
+The final command prints **fresh minus archived** scores. To train on all 13 scenes, omit `--scene bicycle` and use a fresh run root. If you already have per-scene checkpoints, use `--stages render metrics` to skip training.
 
 ## Citation
 
-> Jiaxiang Pan, Ting Wu, Jianan Fu, Xin Ai, Rui Yang, and Xiaomao Li. Beyond Vertex Interpolation: Mesh-Coupled Residual Appearance for Novel View Synthesis. AAAI-27.
+```bibtex
+@misc{pan2026vertexinterpolationmeshcoupledresidual,
+  title         = {Beyond Vertex Interpolation: Mesh-Coupled Residual Appearance for Novel View Synthesis},
+  author        = {Jiaxiang Pan and Ting Wu and Jianan Fu and Xin Ai and Rui Yang and Xiaomao Li},
+  year          = {2026},
+  eprint        = {2612.14535},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2612.14535}
+}
+```
 
 [BibTeX from arXiv](https://arxiv.org/bibtex/2612.14535)
 
