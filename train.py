@@ -60,7 +60,6 @@ try:
     print("Sparse Adam optimizer available")
 except:
     SPARSE_ADAM_AVAILABLE = False
-from utils.render_utils import generate_path, create_videos
 
 
 def normalize_render_mode(render_mode):
