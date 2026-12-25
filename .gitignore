@@ -19,6 +19,9 @@ outputs/
 # Ignore generated computational graphs (e.g., from torchviz/tensorboard)
 ntmesh_computational_graph.pdf
 ntmesh_computational_graph
+# Rasterizer debug snapshots saved on forward/backward errors
+snapshot_fw.dump
+snapshot_bw.dump
 
 # ==========================================
 # 3. Python Cache & Environments
