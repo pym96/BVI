@@ -2,7 +2,7 @@
 
 **AAAI-27** | Jiaxiang Pan, Ting Wu, Jianan Fu, Xin Ai, Rui Yang, Xiaomao Li
 
-[Paper + appendix](https://arxiv.org/abs/2612.14535) · [Benchmark results](#check-the-paper-numbers-first) · [Train on one scene](#train-and-evaluate-one-scene) · [BibTeX](#citation)
+[Paper + appendix](https://arxiv.org/abs/2612.14535) · [AAAI-27 poster (PDF)](docs/bvi-aaai27-poster.pdf) · [Poster preview](#aaai-27-poster) · [Benchmark results](#check-the-paper-numbers-first) · [Train on one scene](#train-and-evaluate-one-scene) · [BibTeX](#citation)
 
 Given a connected triangle mesh and a camera pose, the mesh renderer produces a base image from vertex colors. **BVI adds detail between vertices:** at each eligible sample, it locates a point on the triangle with the largest compositing weight. A neural field predicts a color correction there for the current viewing direction. BVI weights that correction and adds it to the base image; the mesh still determines visibility.
 
@@ -32,6 +32,14 @@ Each row averages held-out views within each scene, then weights the 13 scenes e
 ![Held-out views with magnified details, arranged left to right as ground truth, MiLo, MeshSplatting and BVI.](docs/bvi-comparison.jpg)
 
 *Figure 4 from the paper.* Compare the pavement and foliage in the bottom two rows: MeshSplatting and BVI use the same evaluation protocol. MiLo is shown for reference.
+
+## AAAI-27 poster
+
+The poster compares the same Garden view from MeshSplatting and BVI, then separates the mesh base, RGB residual magnitude and final rendering. The inset shows the brickwork and leaf edges at twice the display scale.
+
+[Open the A0 PDF (21 MB)](docs/bvi-aaai27-poster.pdf) · [View the PNG](docs/bvi-aaai27-poster.png)
+
+<a href="docs/bvi-aaai27-poster.pdf"><img src="docs/bvi-aaai27-poster.png" width="480" alt="AAAI-27 poster for Beyond Vertex Interpolation. Mean VGG-LPIPS falls from 0.329 to 0.260 across 13 scenes compared with MeshSplatting 4M."></a>
 
 ## Install for training
 
